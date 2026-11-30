@@ -1,2 +1,124 @@
-# zThe-menu-Works
-zThe menu Works
+# The Menu Works Mod
+
+A compact visual title-screen editor for **Minecraft 1.21.1 / NeoForge 21.1.249**. Select an element, move it directly, resize it with handles, or rotate it. Images and animations stay relative to the screen edge or center you chose.
+
+This is a **client-only beta**. It edits the title screen and its own local layout/assets; it does not change servers, worlds, or gameplay. It has no music player and does not replace Cobblemon Music Presets' playback engine.
+
+The first layout is clearly marked **Demonstration layout** and includes an original geometric orbit animation. The existing Unyielding artwork is not included in the JAR.
+
+## Open the editor
+
+Use **Menu Works** on the title screen or press **F8**. On The Menu Works' title, **Edit** opens the same editor and **Vanilla / F6** returns to the ordinary title for the current session.
+
+If FancyMenu is installed, The Menu Works leaves its title in control initially. Opening the editor is safe to preview; **Save** explicitly enables the edited title. A previously saved `layout.json` records that choice for later launches. This does not disable FancyMenu, delete its layouts, or change its global music settings.
+
+Without FancyMenu, the demonstration appears once its assets are ready. The ordinary title remains usable while work is loading.
+
+## Make a layout
+
+1. **Click an element** to select it, then **drag** to move it.
+2. Use the **corner handles** to resize. Aspect lock preserves the selected element's shape.
+3. Use **Rotate / R** to rotate the selection. Return to Move when finished.
+4. Choose a corner, edge, or center in the **nine-point anchor control**. Anchor changes preserve the current visible position.
+5. Toggle **Snap** for regular spacing, or use the arrow keys for small corrections.
+6. Use **Preview** to inspect the layout without editing handles, then **Save** to keep it.
+
+The compact layer controls let you change order, lock a background, duplicate a decoration, or delete an element. **Details** edits the selected element's image reference, text, and supported button action. Use the local image chooser to add your own image or GIF.
+
+| Control | Purpose |
+| --- | --- |
+| Click / drag | Select / move an element |
+| Corner handle | Resize the selection |
+| R / Rotate | Rotate tool |
+| Arrow keys | Nudge the selection |
+| Shift + arrow | Nudge by ten reference units |
+| Ctrl + Z | Undo |
+| Ctrl + Y | Redo |
+| Nine-point anchor control | Pin relative to a corner, edge, or center |
+| Snap | Align edits to the grid |
+| Preview | Inspect the draft without editor handles |
+| Save | Validate, persist, and apply the draft |
+| F8 on a title screen | Open the editor |
+| F6 on The Menu Works title | Use vanilla for this session |
+
+Normal title buttons remain keyboard-focusable. Keep **Singleplayer, Multiplayer, Options, and Quit** in the layout; validation prevents saving a layout that removes those essential actions. The demo also includes Mods and Realms. The Unyielding import preserves its observed five-button set, including Mods. HTTPS link buttons use Minecraft's confirmation screen.
+
+### Keep an animation in the bottom-right corner
+
+Select the animation, choose **bottom-right**, and keep **aspect lock** enabled. Right and bottom insets use negative offsets: for example, `x=-16`, `y=-16` means sixteen reference units inward from those edges. Rotation uses the outer rotated bounds, so rotating the image does not leave its corner sticking outside the screen.
+
+The layout uses a **640×360 reference canvas**. For each window size, the renderer fits that canvas proportionally inside the viewport and converts the result into current GUI units. It does not store positions recalculated from a previous window size. The result follows the window's physical proportions through GUI Scale changes and fullscreen round trips, subject to normal pixel rounding.
+
+On a constrained viewport, decorations shrink uniformly to stay within the safe area and clear button space. If an overlay cannot fit safely, it is hidden instead of covering a control. If required buttons collide, the runtime keeps a usable vanilla title. These rules protect access to the menu; an extreme aspect ratio may therefore show less decoration.
+
+## Use your own assets
+
+Supported formats are **PNG, JPEG, and GIF**. Place your files under:
+
+```text
+config/themenuworks/assets/
+```
+
+An element references a path relative to that folder, for example `my-background.png` or `overlays/my-animation.gif`. Do not enter an absolute path, web URL, or a path containing `..`. The built-in demonstration animation uses the special reference `builtin:orbit.gif`.
+
+Normal and hover images can be set separately for a button. Use original artwork or assets you have permission to use. Referencing your local files does not package them into the mod or upload them anywhere.
+
+Large animations can be expensive after decoding even when their compressed file looks small. The loader applies these bounds:
+
+| Limit | Default |
+| --- | ---: |
+| Encoded image/GIF file | 8 MiB |
+| Static image dimension | 4096 pixels per side |
+| GIF canvas/frame dimension | 2048 pixels per side |
+| Canvas area | 8,388,608 pixels |
+| GIF frame count | 120 |
+| Decoded pixels for one asset | 32 MiB |
+| Retained decoded pixels across assets | 64 MiB |
+| Decode request deadline | 1.5 seconds |
+| Queued decode requests | 8, served by one worker |
+| Whole asset-set deadline | 8 seconds |
+| Texture preparation deadline | 8 seconds |
+
+Animations reuse one native image and one GPU texture per asset, rather than creating one GPU texture for each frame. The retained-pixel cap also bounds the current native images and texture pixel dimensions; encoded input, decoder working storage, Java objects, and driver overhead are additional costs. The limit is not a cap on Minecraft's total process memory.
+
+Pixel copying uses a small cooperative work budget. A graphics driver upload can still take longer, so a measured frame-time result is needed before making a performance claim for a particular GPU.
+
+## Import the inspected Unyielding setup
+
+**Import Unyielding** is an optional conversion for the exact FancyMenu title files found in the supplied **Unyielding 1.0.14 and 1.0.15** exports. It checks the title-layout hash and all five image hashes before importing:
+
+- `obsidian.png` background.
+- `uniyiel2.png` logo.
+- `button.png` and `button1.png` button textures.
+- `discord.png` icon and its observed Discord link.
+
+It copies verified local images into `config/themenuworks/assets/imported/unyielding/`, preserves the main button actions, and converts Discord to a stable top-right inset. A newer or altered source is rejected instead of being misidentified as that known preset. The original FancyMenu files remain untouched. No audio or GIF from the original pack is copied by this conversion.
+
+**The supplied exports do not contain the reported bottom-right Miku title animation.** To convert that exact newer setup, provide the affected instance's full `config/fancymenu/` folder plus the animation and any referenced assets stored elsewhere. The original orbit fixture exercises the same anchoring mechanism independently.
+
+FancyMenu is still used for the pack's **loading screen, multiplayer screen, universal backgrounds, window branding, and menu music**. Do not remove it on the strength of this title-only mod. Its global `menu.ogg` configuration remains a separate migration decision when Cobblemon Music Presets owns playback.
+
+See [Unyielding source provenance and conversion](docs/UNYIELDING_SOURCE.md) for exact hashes, source coordinates, other FancyMenu uses, and known limits.
+
+## Saved files and recovery
+
+The mod stores its layout in:
+
+```text
+config/themenuworks/layout.json
+config/themenuworks/layout.last-good.json
+```
+
+Saves validate the complete layout and use a temporary file plus atomic replacement. A previous valid saved layout becomes the last-good backup. Loading a corrupt current file tries that backup without rewriting the broken file. If both fail, the vanilla title remains available. A later successful save preserves an invalid original under a `layout.invalid-<id>.json` name.
+
+Missing files, corrupt images, oversized animations, decode deadlines, and rendering failures keep or return to a working title rather than intentionally replacing it with a blank canvas. Use **F8** to correct the reference or layout. The editor's demo remains available as a recovery starting point; saving a replacement is an explicit choice.
+
+The JSON is human-editable, but the editor is the main workflow. Unsupported fields/actions, duplicate IDs, non-finite coordinates, unsafe paths, and invalid essential-button sets are rejected.
+
+## Build and verification
+
+Builds and tests for this branch run only on **free GitHub-hosted Ubuntu runners** in this public repository. The workflow produces the test JAR, checksums, and test evidence. This work does not merge the default branch, publish a release, or install into a live/TEST instance.
+
+The authored test plan covers geometry, persistence, malformed assets, keyboard/editor interaction, and real client checks under Xvfb. **A plan or authored test is not a passing result.** Use the exact workflow run and evidence delivered with a particular JAR to determine which checks actually ran.
+
+See [Test plan and reporting boundaries](docs/TEST_PLAN.md). Full Unyielding-pack integration, the missing actual Miku animation, Windows-specific behavior, and music interaction with the separate presets mod require evidence beyond the standalone hosted client.

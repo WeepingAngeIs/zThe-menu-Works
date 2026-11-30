@@ -27,7 +27,10 @@ dependencies {
 test { useJUnitPlatform(); testLogging { events 'passed', 'skipped', 'failed' } }
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 processResources { inputs.property('version', version); filesMatching('META-INF/neoforge.mods.toml') { expand(version: version) } }
-jar { manifest { attributes('Implementation-Version': project.version, 'Implementation-Title': 'The Menu Works Mod') } }
+jar {
+    exclude 'dev/anya/themenuworks/client/ClientSmoke*.class'
+    manifest { attributes('Implementation-Version': project.version, 'Implementation-Title': 'The Menu Works Mod') }
+}
 tasks.register('apiSignatures') {
     dependsOn classes
     doLast {
