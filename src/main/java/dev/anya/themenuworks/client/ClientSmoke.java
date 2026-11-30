@@ -147,7 +147,7 @@ public final class ClientSmoke {
                 if (slowStartedNanos != 0 && slowEndedNanos == 0) slowWorkerTicks++;
                 switch (phase) {
                     case WAIT_TITLE -> waitTitle();
-                    case SINGLEPLAYER -> nativeDestination("singleplayer", Set.of("SelectWorldScreen"), Phase.MULTIPLAYER);
+                    case SINGLEPLAYER -> nativeDestination("singleplayer", Set.of("SelectWorldScreen", "CreateWorldScreen"), Phase.MULTIPLAYER);
                     case MULTIPLAYER -> multiplayer();
                     case MODS -> nativeDestination("mods", Set.of("ModListScreen"), Phase.OPTIONS);
                     case OPTIONS -> nativeDestination("options", Set.of("OptionsScreen"), Phase.URL_CONFIRMATION);

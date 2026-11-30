@@ -29,7 +29,7 @@ Failures include a stack trace and exit code 1. A 90-second timeout starts at th
 tick. Heap usage and maximum texture-step duration are observations, not controlled benchmarks.
 
 Not covered by this harness: the user's current Miku file, exact installed pack, Realms login,
-world/server entry, actual browser launches, cross-JVM persistence, or a full FancyMenu replacement.
+world/server entry, actual browser launches, or a full FancyMenu replacement.
 
 ## Fresh-process persistence and rendering checks
 
