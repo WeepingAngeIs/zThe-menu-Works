@@ -125,3 +125,5 @@ Builds and tests for this branch run only on **free GitHub-hosted Ubuntu runners
 The authored test plan covers geometry, persistence, malformed assets, keyboard/editor interaction, and real client checks under Xvfb. **A plan or authored test is not a passing result.** Use the exact workflow run and evidence delivered with a particular JAR to determine which checks actually ran.
 
 See [Test plan and reporting boundaries](docs/TEST_PLAN.md). Full Unyielding-pack integration, the missing actual Miku animation, Windows-specific behavior, and music interaction with the separate presets mod require evidence beyond the standalone hosted client.
+
+See [Screenshot evidence](docs/SCREENSHOT_EVIDENCE.md) for the 17 original in-game captures from the verified batch, their scenarios and exact run, and the standing screenshot requirements for future verification. Headless unit checks are documented separately with their logs/results and have no screenshots.

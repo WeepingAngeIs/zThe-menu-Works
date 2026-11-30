@@ -1,0 +1,64 @@
+# Screenshot evidence
+
+## Existing verified batch
+
+These are original framebuffer captures from an actual Minecraft 1.21.1 / NeoForge 21.1.249 development client under GitHub-hosted Ubuntu, Xvfb and Mesa. The title uses the clearly labelled demonstration layout and the project's original orbit GIF. This is not a capture of Anya's installed pack or the unavailable Miku overlay.
+
+| Identity | Value |
+| --- | --- |
+| Repository / branch | `WeepingAngeIs/zThe-menu-Works` / `feature/title-editor` |
+| Tested source commit | `1f94c8445482a3b4953247ad49015182b22653a7` |
+| Hosted run | [46513492772](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/46513492772) |
+| Original evidence artifact | [menu-works-test-1f94c8445482a3b4953247ad49015182b22653a7](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/46513492772/artifacts/15424360971) |
+| Artifact ZIP SHA-256 | `4b03328016a2c1ac6a74b23785301ea7e55f2cca00e32eb831dde62ba446343e` |
+| JAR built by that run | `the-menu-works-neoforge-1.21.1-0.1.0-beta.1.jar` (120582 bytes) |
+| JAR SHA-256 | `a04f7aaa622174b4de177b7db0417243405e4e67b53d1a215cc1f71b4f853b7e` |
+
+The screenshots show the development client from this source commit. The packaged JAR was compiled in the same run and checked separately; these captures do not establish installation of the packaged JAR into Unyielding. No completed job was rerun to assemble this index, and the original artifact has not been repackaged or modified.
+
+### Original captures: 17 PNG files
+
+Paths below are relative to `build/client-smoke/` inside the one evidence artifact.
+
+| Scenario | Original capture | Scope |
+| --- | --- | --- |
+| Normal / cold start | `normal/01-cold-title.png` | Demonstration title with original bottom-right animation and title controls |
+| Normal / native action | `normal/02-native-options.png` | Minecraft Options screen opened by the title action |
+| Normal / viewport | `normal/viewport-1280x720.png` | Windowed 1280×720 |
+| Normal / viewport | `normal/viewport-1024x768.png` | Windowed 1024×768 |
+| Normal / viewport | `normal/viewport-1600x900.png` | Windowed 1600×900 |
+| Normal / viewport | `normal/viewport-1280x1024.png` | Windowed 1280×1024 |
+| Normal / fullscreen | `normal/fullscreen.png` | Actual GLFW fullscreen at 1920×1080 |
+| Normal / return | `normal/windowed-after-fullscreen.png` | Return to the prior windowed size |
+| Normal / editor | `normal/editor-selected.png` | Selected animation, toolbar, grid and resize handles |
+| Normal / editor | `normal/editor-resized.png` | Animation after pointer movement, rotation and corner resizing |
+| Normal / preview | `normal/editor-preview.png` | Editor preview without editing handles |
+| Normal / saved title | `normal/edited-title.png` | Edited title after Save |
+| Restart | `restart/restarted-saved-title.png` | Saved layout loaded by a different client JVM |
+| Missing asset | `missing/vanilla-missing.png` | Rendered usable vanilla fallback |
+| Corrupt asset | `corrupt/vanilla-corrupt.png` | Rendered usable vanilla fallback |
+| Slow decode | `slow/vanilla-slow.png` | Rendered vanilla fallback after a controlled decode deadline |
+| Invalid layout JSON | `bad-layout/vanilla-bad-layout.png` | Rendered usable vanilla fallback |
+
+The viewport images are representative captures, not one screenshot for every GUI-scale request. The complete 18-observation display matrix is in `normal/result.json`, including actual window/framebuffer/GUI sizes and the requested scales. That result also records uploaded animation frame indices; a single PNG cannot prove motion.
+
+### Logs and checks without screenshots
+
+- The 37 headless JUnit checks have **no screenshots**. Their evidence is `build/test-results/test/TEST-*.xml` and `build/reports/tests/test/`.
+- Each real-client process has a scenario log at `build/client-smoke/<scenario>.log` and a result at `build/client-smoke/<scenario>/result.json`.
+- Several native action and keyboard checks are recorded as screen transitions/results without a dedicated screenshot. The table above is the full image inventory; it must not be expanded into a claim that every assertion was photographed.
+- No separate visual-demo run is used as evidence for a headless check. These in-game captures document only their actual client scenarios in the identified run.
+
+## Required practice for later work
+
+For future implementation or verification on this project:
+
+1. Continue using the existing free hosted workflow and isolated branch. Do not build or launch Minecraft locally, install into live/TEST, use a paid runner, merge the default branch or publish a release.
+2. Capture actual in-game framebuffer screenshots for important visual scenarios exercised by that run, especially changed title/editor behavior, display/GUI-scale changes, recovery/fallback, and saved-layout reload. Wait for overlays/fades to settle. Preserve the original captures without compositing, cropping, enhancement or annotation.
+3. Keep originals, logs/results, JAR checksums and scenario provenance together in **one named evidence artifact for the batch**. The existing workflow already uploads `build/client-smoke/` and the test reports together as `menu-works-test-<commit>`.
+4. Identify each scenario, the tested commit or exact JAR SHA-256, and its actual GitHub Actions run in the delivery. Update this index or provide an equivalent index for the new batch.
+5. For headless-only checks, provide logs/results and explicitly state that no screenshot exists. A screenshot from another visual run must carry that run's identity and limited scope; never present it as evidence that the headless assertion ran visually.
+6. Reuse unchanged completed evidence. Do not rerun jobs just to repeat existing screenshots. If an important visual state was not captured, say so and add the capture when the next substantive hosted verification is needed.
+7. Use an isolated synthetic test profile and original/authorized fixture assets. Exclude real player/world/server data, credentials, tokens, unrelated local files and unauthorized artwork. Review the screenshot and log inventory before delivery. If sensitive text requires a sanitized log copy, label that copy; never silently alter an original screenshot and call it an original capture.
+
+The current batch contains no live player/world data or imported Unyielding/Miku artwork. Minecraft's own interface and the original project fixture are the only pictured visual sources.

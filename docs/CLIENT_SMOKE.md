@@ -1,5 +1,7 @@
 # Hosted client acceptance
 
+See [Screenshot evidence](SCREENSHOT_EVIDENCE.md) for the original capture index, exact tested commit/JAR/run, and the screenshot requirements for every later verification batch. Reuse the existing completed evidence when no substantive verification is needed.
+
 `ClientSmoke` runs only with `-Dthemenuworks.ci=true` in the NeoForge development client.
 All `ClientSmoke*.class` entries must be excluded from the delivered mod JAR. Production runtime
 hooks use reflection behind that property, so the client test code is absent from the test artifact.
