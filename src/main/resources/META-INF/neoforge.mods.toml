@@ -4,9 +4,11 @@ license="All Rights Reserved"
 [[mods]]
 modId="themenuworks"
 version="${version}"
-displayName="The Menu Works Mod"
+displayName="The Menu Works Plus"
 authors="anya6666"
-description='''A compact visual title-screen editor with anchored assets and vanilla fallback. Client only; no music engine.'''
+description='''Compact visual editors for the title and later resource-loading screen. Client only, native fallback, no music engine. The bootstrap provider remains unchanged.'''
+[[mixins]]
+config="themenuworks.mixins.json"
 [[dependencies.themenuworks]]
 modId="neoforge"
 type="required"

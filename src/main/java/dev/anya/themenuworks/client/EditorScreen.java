@@ -63,7 +63,7 @@ public final class EditorScreen extends Screen {
         toolButton("Undo", 38, this::undo, "Undo (Ctrl+Z). Redo: Ctrl+Y");
         toolButton("Preview", 50, this::togglePreview, "Preview without editing guides (P). Escape returns");
         toolButton("Save", 36, this::save, "Validate, save and apply (Ctrl+S)");
-        toolButton("Add", 32, () -> minecraft.setScreen(new ChoiceScreen("Add element", List.of("Image / GIF", "Text", "Button", "Rectangle"), index -> addElement(index))), "Add a new element");
+        toolButton("Add", 32, () -> minecraft.setScreen(new ChoiceScreen("Add element", draft.phase == Phase.TITLE ? List.of("Image / GIF", "Text", "Button", "Rectangle") : List.of("Image / GIF", "Text", "Progress", "Rectangle", "Status"), this::addElement)), "Add a new element");
         toolButton("More", 37, this::more, "Layers, duplicate, delete, import, demonstration, help");
         toolbarBottom = toolbarY + 21;
         canvasScale = Math.max(.1, Math.min((width - 12.0) / width, (height - toolbarBottom - 44.0) / height));
@@ -103,12 +103,15 @@ public final class EditorScreen extends Screen {
                 for (double x = step; x < width; x += step) g.vLine((int)x, 0, height, 0x144DDDDD);
                 for (double y = step; y < height; y += step) g.hLine(0, width, (int)y, 0x144DDDDD);
             }
-            SceneRenderer.foregrounds(g, draft, positions, textures);
-            for (Element e : draft.elements) if (e.kind == Kind.BUTTON) SceneRenderer.draw(g, e, positions.get(e.id), textures, false, true);
+            if(draft.phase == Phase.RESOURCE_LOAD) LoadingVisuals.foreground(g, draft, positions, textures, .42f, "Preview example - 42%");
+            else {
+                SceneRenderer.foregrounds(g, draft, positions, textures);
+                for (Element e : draft.elements) if (e.kind == Kind.BUTTON) SceneRenderer.draw(g, e, positions.get(e.id), textures, false, true);
+            }
         } finally { g.pose().popPose(); }
         if (preview) {
             g.fill(4, 4, Math.min(width - 4, 214), 18, 0xB5101322);
-            g.drawString(font, "Preview · Escape to edit", 8, 7, 0xFFE6E2F8, false);
+            g.drawString(font, draft.phase == Phase.TITLE ? "Preview · Escape to edit" : "Preview example · Escape to edit", 8, 7, 0xFFE6E2F8, false);
             return;
         }
         Resolved r = positions.get(selected);
@@ -126,13 +129,13 @@ public final class EditorScreen extends Screen {
         }
         g.fill(0, 0, width, toolbarBottom, 0xF31A1D31);
         g.fill(0, height - 40, width, height, 0xF31A1D31);
-        String heading = "Menu Works · " + (tool == Tool.ROTATE ? "Rotate" : "Move") + (dirty ? " · unsaved" : "");
+        String heading = (draft.phase == Phase.TITLE ? "Menu Works · " : "Loading · ") + (tool == Tool.ROTATE ? "Rotate" : "Move") + (dirty ? " · unsaved" : "");
         g.drawString(font, heading, 6, 5, 0xFFE6DCF8, false);
         super.render(g, mx, my, delta);
         String footer = current() == null ? message : current().id + " · " + current().anchor.name().toLowerCase(Locale.ROOT).replace('_', ' ') + (current().locked ? " · locked" : "");
         if (busy || message.startsWith("Could") || message.startsWith("Saved") || message.startsWith("Asset")) footer = message;
         g.drawString(font, font.plainSubstrByWidth(footer, width - 10), 5, height - 13, 0xFFBAC5E8, false);
-        if (LayoutGeometry.buttonsOverlap(draft, width, height)) g.drawString(font, "Buttons overlap: move them apart before saving", 6, toolbarBottom + 4, 0xFFFFAEAE, true);
+        if (LayoutGeometry.controlsOverlap(draft, width, height)) g.drawString(font, "Controls overlap: move them apart before saving", 6, toolbarBottom + 4, 0xFFFFAEAE, true);
     }
     @Override public void renderBackground(GuiGraphics g, int mx, int my, float d) { }
 
@@ -218,6 +221,7 @@ public final class EditorScreen extends Screen {
             if(e.keepAspect && !hasAltDown()) { double f=Math.max(nw/dragResolved.width(),nh/dragResolved.height()); nw=dragResolved.width()*f;nh=dragResolved.height()*f; }
             if(hasAltDown()) e.keepAspect=false;
             LayoutGeometry.resizeTo(e,nw,nh,width,height);
+            nw=e.width*LayoutGeometry.scale(width,height);nh=e.height*LayoutGeometry.scale(width,height);
             double cx=fixedX+signX*nw/2,cy=fixedY+signY*nh/2,positive=Math.toRadians(dragResolved.rotation());
             double centerX=dragResolved.centerX()+cx*Math.cos(positive)-cy*Math.sin(positive);
             double centerY=dragResolved.centerY()+cx*Math.sin(positive)+cy*Math.cos(positive);
@@ -277,12 +281,12 @@ public final class EditorScreen extends Screen {
         if(pending!=null || textures==null || !textures.ready()) { message="Could not save: wait for valid images to finish loading."; return; }
         try {
             LayoutIO.validate(draft);
-            if(LayoutGeometry.buttonsOverlap(draft,width,height))throw new IllegalArgumentException("Title buttons overlap; move them apart first");
+            if(LayoutGeometry.controlsOverlap(draft,width,height))throw new IllegalArgumentException("Controls overlap; move them apart first");
         }catch(IllegalArgumentException e){message="Could not save: "+e.getMessage();return;}
         if(runtime.fancyMenuPresent()) {
             minecraft.setScreen(new ConfirmScreen(yes->{
                 if(yes)doSave();else minecraft.setScreen(this);
-            },Component.literal("Use this title screen?"),Component.literal("FancyMenu is installed. This enables Menu Works for the title only. Keep FancyMenu for its other screens; its global music setting is unchanged.")));
+            },Component.literal(draft.phase == Phase.TITLE ? "Use this title screen?" : "Use this resource loading screen?"),Component.literal(draft.phase == Phase.TITLE ? "FancyMenu is installed. This enables Menu Works for the title only. Keep FancyMenu for its other screens; its global music setting is unchanged." : "This enables Menu Works for resource loading. The bootstrap window and existing music settings stay as configured. Keep the Drippy components installed.")));
         }else doSave();
     }
     private void doSave() {
@@ -302,27 +306,34 @@ public final class EditorScreen extends Screen {
 
     private void addElement(int kind) {
         record();Element e=new Element();e.id="element_"+UUID.randomUUID().toString().substring(0,8);
-        e.kind=switch(kind){case 1->Kind.TEXT;case 2->Kind.BUTTON;case 3->Kind.RECT;default->Kind.IMAGE;};
+        e.kind=switch(kind){case 1->Kind.TEXT;case 2->draft.phase == Phase.TITLE ? Kind.BUTTON : Kind.PROGRESS;case 3->Kind.RECT;case 4->Kind.STATUS;default->Kind.IMAGE;};
         if(e.kind==Kind.IMAGE)e.asset="builtin:orbit.gif";
         if(e.kind==Kind.TEXT){e.text="Your text";e.width=140;e.height=20;}
         if(e.kind==Kind.BUTTON){e.text="Options";e.action="options";e.width=120;e.height=22;e.keepAspect=false;}
         if(e.kind==Kind.RECT){e.color=0xFF756291;e.width=100;e.height=50;}
+        if(e.kind.isIndicator()){e.width=e.kind==Kind.STATUS?240:200;e.height=16;e.keepAspect=false;}
         draft.elements.add(e);selected=e.id;requestAssets();minecraft.setScreen(this);
     }
     private void more() {
-        List<String> labels=List.of("Layers / select", "Duplicate selection", "Delete selection", "Bring forward", "Send backward", "Import Unyielding", "Use demonstration", "Help");
+        List<String> labels=List.of(draft.phase == Phase.TITLE ? "Loading screen editor" : "Title screen editor", "Layers / select", "Duplicate selection", "Delete selection", "Bring forward", "Send backward", draft.phase == Phase.TITLE ? "Import Unyielding" : "Use native loading this session", "Use demonstration", "Help");
         minecraft.setScreen(new ChoiceScreen("Menu tools",labels,i->{
             switch(i){
-                case 0 -> layers();
-                case 1 -> {if(current()!=null){record();Element e=current().copy();e.id="element_"+UUID.randomUUID().toString().substring(0,8);e.x+=12;e.y+=12;draft.elements.add(e);selected=e.id;}minecraft.setScreen(this);}
-                case 2 -> {if(current()!=null){record();draft.elements.remove(current());selected=null;}minecraft.setScreen(this);}
-                case 3,4 -> {if(current()!=null){record();int from=draft.elements.indexOf(current()),to=Math.max(0,Math.min(draft.elements.size()-1,from+(i==3?1:-1)));Collections.swap(draft.elements,from,to);}minecraft.setScreen(this);}
-                case 5 -> importUnyielding();
-                case 6 -> {record();draft=Layout.demo();selected=null;requestAssets();minecraft.setScreen(this);}
-                case 7 -> minecraft.setScreen(new HelpScreen());
+                case 0 -> switchEditor();
+                case 1 -> layers();
+                case 2 -> {if(current()!=null){record();Element e=current().copy();e.id="element_"+UUID.randomUUID().toString().substring(0,8);e.x+=12;e.y+=12;draft.elements.add(e);selected=e.id;}minecraft.setScreen(this);}
+                case 3 -> {if(current()!=null){record();draft.elements.remove(current());selected=null;}minecraft.setScreen(this);}
+                case 4,5 -> {if(current()!=null){record();int from=draft.elements.indexOf(current()),to=Math.max(0,Math.min(draft.elements.size()-1,from+(i==4?1:-1)));Collections.swap(draft.elements,from,to);}minecraft.setScreen(this);}
+                case 6 -> {if(draft.phase == Phase.TITLE) importUnyielding();else {runtime.loadingScenes.useNative();minecraft.setScreen(this);}}
+                case 7 -> {record();draft=Layout.demo(draft.phase);selected=null;requestAssets();minecraft.setScreen(this);}
+                case 8 -> minecraft.setScreen(new HelpScreen());
                 default -> minecraft.setScreen(this);
             }
         }));
+    }
+    private void switchEditor() {
+        Runnable change = () -> {closeAssets();if(draft.phase == Phase.TITLE)runtime.openLoadingEditor();else runtime.openEditor();};
+        if(dirty) minecraft.setScreen(new ConfirmScreen(discard->{if(discard)change.run();else minecraft.setScreen(this);},Component.literal("Discard unsaved changes?"),Component.literal("The other editor has a separate saved layout.")));
+        else change.run();
     }
     private void layers() {
         List<String> ids=draft.elements.stream().map(e->e.id).toList();
@@ -374,7 +385,8 @@ public final class EditorScreen extends Screen {
             String keepLabel=label==null?e.text:label.getValue(),keepPath=path==null?e.asset:path.getValue(),keepAction=action==null?e.action:action.getValue();
             label=new EditBox(font,x,43,w,20,Component.literal("Text"));label.setMaxLength(256);label.setValue(keepLabel);addRenderableWidget(label);
             path=new EditBox(font,x,83,w-66,20,Component.literal("Asset relative path"));path.setMaxLength(512);path.setValue(keepPath);addRenderableWidget(path);
-            addRenderableWidget(Button.builder(Component.literal("Browse"),b->browseAssets()).bounds(x+w-62,83,62,20).build());
+            Button browse=addRenderableWidget(Button.builder(Component.literal("Browse"),b->browseAssets()).bounds(x+w-62,83,62,20).build());
+            label.active=!e.kind.isIndicator();path.active=!e.kind.isIndicator();browse.active=!e.kind.isIndicator();
             action=new EditBox(font,x,123,w-66,20,Component.literal("Button action"));action.setMaxLength(2048);action.setValue(keepAction);addRenderableWidget(action);action.active=e.kind==Kind.BUTTON;
             Button actionChoice=addRenderableWidget(Button.builder(Component.literal("Choose"),b->{
                 List<String> actions=List.of("singleplayer","multiplayer","realms","mods","options","quit","language","accessibility");
@@ -408,7 +420,8 @@ public final class EditorScreen extends Screen {
             SceneRenderer.backdrop(g,width,height);int sx=(width-Math.min(280,width-24))/2;
             g.drawCenteredString(font,title,width/2,12,0xFFE6E1FA);
             g.drawString(font,"Text",sx,31,0xFFBBC7DF,false);g.drawString(font,"Image / GIF (relative to assets)",sx,71,0xFFBBC7DF,false);g.drawString(font,"Action (buttons only)",sx,111,0xFFBBC7DF,false);
-            g.drawString(font,font.plainSubstrByWidth(error,width-24),12,153,0xFFFFB6BD,false);super.render(g,x,y,d);
+            String detail=error.isEmpty() && draft.element(id).kind.isIndicator() ? "Live loading data; no editable progress text" : error;
+            g.drawString(font,font.plainSubstrByWidth(detail,width-24),12,153,0xFFFFB6BD,false);super.render(g,x,y,d);
         }
         @Override public void renderBackground(GuiGraphics g,int x,int y,float d){}
         @Override public void onClose(){browseGeneration++;busy=false;minecraft.setScreen(EditorScreen.this);}

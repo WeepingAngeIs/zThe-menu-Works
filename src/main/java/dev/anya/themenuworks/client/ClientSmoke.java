@@ -75,6 +75,7 @@ public final class ClientSmoke {
 
     public static void tick(ClientRuntime runtime) {
         if (!Boolean.getBoolean("themenuworks.ci")) return;
+        LoadingSmoke.clientTickStarted();
         if (harness == null) harness = new Harness(runtime);
         harness.tick();
     }
@@ -84,7 +85,11 @@ public final class ClientSmoke {
         MATRIX_REQUEST, MATRIX_SETTLE, FULLSCREEN_ENTER, FULLSCREEN_WAIT,
         FULLSCREEN_EXIT, FULLSCREEN_RETURN, EDITOR_OPEN, EDITOR_FROM_VANILLA, EDITOR_SELECT, EDITOR_MOVE,
         EDITOR_ROTATE, EDITOR_RESIZE, EDITOR_UNDO, EDITOR_PREVIEW, EDITOR_SAVE,
-        PERSISTENCE, RESTART_WAIT, ERROR_WAIT, ERROR_OPTIONS, ERROR_RETURN, FINISH, DONE
+        PERSISTENCE, LOADING_EDITOR_OPEN, LOADING_EDITOR_SELECT, LOADING_EDITOR_MOVE,
+        LOADING_EDITOR_ROTATE, LOADING_EDITOR_RESIZE, LOADING_EDITOR_SAVE, LOADING_PERSISTENCE,
+        RESOURCE_RELOAD, RESOURCE_RELOAD_WAIT, RESOURCE_RELOAD_OPTIONS, RESOURCE_RELOAD_RETURN,
+        LOADING_ERROR_WAIT, LOADING_ERROR_OPTIONS, LOADING_ERROR_RETURN,
+        RESTART_WAIT, ERROR_WAIT, ERROR_OPTIONS, ERROR_RETURN, FINISH, DONE
     }
 
     private static final class Harness {
@@ -108,8 +113,15 @@ public final class ClientSmoke {
         private boolean vanillaObserved, visibleVanillaObserved, customObserved;
         private Element originalFixture, movedFixture, rotatedFixture, beforeResize;
         private Layout expectedSaved;
+        private Element loadingOriginal, loadingMoved, loadingRotated;
+        private Layout expectedLoadingSaved;
+        private String titleFileHashBeforeLoading;
+        private long sessionBeforeReload;
         private CompletableFuture<LayoutIO.LoadResult> reloaded;
         private CompletableFuture<RestartEvidence> restartEvidence;
+        private CompletableFuture<PhasePersistenceEvidence> phasePersistence;
+        private CompletableFuture<LayoutIO.LoadResult> loadingFailureTitleEvidence;
+        private CompletableFuture<Void> resourceReload;
         private String fixtureId;
 
         Harness(ClientRuntime runtime) {
@@ -125,21 +137,24 @@ public final class ClientSmoke {
             report.put("processId", ProcessHandle.current().pid());
             report.put("limitations", List.of("Original Miku GIF and current installed pack are not this fixture.",
                     "Realms service login, actual world creation/join, external URL opening, and full-pack compatibility are not exercised.",
+                    "Loading frame hooks cover Minecraft resource overlays; bootstrap is separately captured outside the client.",
                     "Heap and texture-step observations are not a controlled performance benchmark."));
             report.put("persistenceScope", scenario.equals("restart")
-                    ? "A new client JVM verifies the layout saved by the previous normal scenario."
-                    : "Normal checks UI Save and independent disk reload; the separate restart scenario proves cross-JVM persistence.");
+                    ? "A new client JVM verifies the separate title and loading layouts saved by the previous normal scenario."
+                    : "Normal checks both phase saves and independent disk reloads; restart checks both phases in a separate JVM.");
             phase = scenario.equals("normal") ? Phase.WAIT_TITLE
-                    : scenario.equals("restart") ? Phase.RESTART_WAIT : Phase.ERROR_WAIT;
+                    : scenario.equals("restart") ? Phase.RESTART_WAIT
+                    : isLoadingFailureScenario() ? Phase.LOADING_ERROR_WAIT : Phase.ERROR_WAIT;
         }
 
         void tick() {
             if (phase == Phase.DONE) return;
             try {
-                require(Set.of("normal", "restart", "missing", "corrupt", "slow", "bad-layout").contains(scenario), "Unknown smoke scenario");
+                require(Set.of("normal", "restart", "missing", "corrupt", "slow", "bad-layout",
+                        "loading-missing", "loading-corrupt", "loading-bad-layout").contains(scenario), "Unknown smoke scenario");
                 ticks++;
                 sample();
-                if (System.nanoTime() - started > TimeUnit.SECONDS.toNanos(90)) {
+                if (System.nanoTime() - started > TimeUnit.SECONDS.toNanos(150)) {
                     throw new IllegalStateException("Client smoke timed out in " + phase + ": " + runtime.status());
                 }
                 if (mc.screen instanceof TitleScreen) {
@@ -173,6 +188,20 @@ public final class ClientSmoke {
                     case EDITOR_PREVIEW -> editorPreview();
                     case EDITOR_SAVE -> editorSave();
                     case PERSISTENCE -> persistence();
+                    case LOADING_EDITOR_OPEN -> loadingEditorOpen();
+                    case LOADING_EDITOR_SELECT -> loadingEditorSelect();
+                    case LOADING_EDITOR_MOVE -> loadingEditorMove();
+                    case LOADING_EDITOR_ROTATE -> loadingEditorRotate();
+                    case LOADING_EDITOR_RESIZE -> loadingEditorResize();
+                    case LOADING_EDITOR_SAVE -> loadingEditorSave();
+                    case LOADING_PERSISTENCE -> loadingPersistence();
+                    case RESOURCE_RELOAD -> resourceReload();
+                    case RESOURCE_RELOAD_WAIT -> resourceReloadWait();
+                    case RESOURCE_RELOAD_OPTIONS -> resourceReloadOptions();
+                    case RESOURCE_RELOAD_RETURN -> resourceReloadReturn();
+                    case LOADING_ERROR_WAIT -> loadingErrorWait();
+                    case LOADING_ERROR_OPTIONS -> loadingErrorOptions();
+                    case LOADING_ERROR_RETURN -> loadingErrorReturn();
                     case RESTART_WAIT -> restartWait();
                     case ERROR_WAIT -> errorWait();
                     case ERROR_OPTIONS -> errorOptions();
@@ -202,6 +231,8 @@ public final class ClientSmoke {
             require(!runtime.hasFailed(), "Normal cold start failed: " + runtime.status());
             if (mc.getOverlay() != null || !(mc.screen instanceof WorksTitleScreen title)) return;
             if (firstReadyMillis < 0) {
+                LoadingSmoke.assertCold(false);
+                check("loading-cold-resource-overlay", "PASS", "Real cold native overlay and custom scene rendered; frame-hook screenshots and actual progress samples were captured before title ticks");
                 firstReadyMillis = elapsedMillis();
                 firstReadyTick = ticks;
                 fixtureId = title.layout.elements.stream()
@@ -561,6 +592,181 @@ public final class ClientSmoke {
             Files.writeString(output.resolve("expected-layout.sha256"), savedHash + "\n", StandardCharsets.US_ASCII);
             report.put("savedCanonicalLayoutSha256", savedHash);
             screenshot("edited-title");
+            titleFileHashBeforeLoading = sha256(Files.readString(runtime.io.currentPath(), StandardCharsets.UTF_8));
+            enter(Phase.LOADING_EDITOR_OPEN);
+        }
+
+        private void loadingEditorOpen() {
+            if (!settled(3)) return;
+            runtime.openLoadingEditor();
+            require(mc.screen instanceof EditorScreen, "Loading editor did not open");
+            require(editor().draft().phase == dev.anya.themenuworks.layout.Phase.RESOURCE_LOAD,
+                    "Loading editor opened a title-phase draft");
+            require(LayoutIO.toJson(runtime.layout()).equals(LayoutIO.toJson(expectedSaved)),
+                    "Opening the loading editor changed the title layout");
+            enter(Phase.LOADING_EDITOR_SELECT);
+        }
+
+        private void loadingEditorSelect() {
+            if (!settled(4)) return;
+            EditorScreen editor = editor();
+            if (!editor.assetsReady()) return;
+            loadingOriginal = editor.draft().element("loading_orbit");
+            require(loadingOriginal != null && loadingOriginal.asset.equals("builtin:orbit.gif"),
+                    "Original loading animation fixture is missing");
+            loadingOriginal = loadingOriginal.copy();
+            Resolved resolved = editor.positions().get("loading_orbit");
+            require(resolved != null && resolved.visible(), "Loading fixture is not visible in the editor");
+            click(editor, editor.screenPoint(resolved.centerX(), resolved.centerY()));
+            require("loading_orbit".equals(editor.selectedId()), "Pointer selection did not select the loading fixture");
+            check("loading-editor-selection", "PASS", "Shared editor opened RESOURCE_LOAD and selected loading_orbit through its canvas hit target");
+            enter(Phase.LOADING_EDITOR_MOVE);
+        }
+
+        private void loadingEditorMove() throws IOException {
+            if (!settled(3)) return;
+            EditorScreen editor = editor();
+            screenshot("loading-editor-selected");
+            Resolved resolved = editor.positions().get("loading_orbit");
+            double scale = LayoutGeometry.scale(editor.width, editor.height);
+            drag(editor, editor.screenPoint(resolved.centerX(), resolved.centerY()),
+                    editor.screenPoint(resolved.centerX() - 24 * scale, resolved.centerY() - 16 * scale));
+            loadingMoved = editor.draft().element("loading_orbit").copy();
+            require(Math.abs(loadingMoved.x - loadingOriginal.x) > 1
+                            && Math.abs(loadingMoved.y - loadingOriginal.y) > 1,
+                    "Dragging the loading fixture did not change both anchored offsets");
+            check("loading-editor-move", "PASS", "Canvas drag changed loading-scene anchored offsets");
+            enter(Phase.LOADING_EDITOR_ROTATE);
+        }
+
+        private void loadingEditorRotate() {
+            if (!settled(3)) return;
+            EditorScreen editor = editor();
+            Resolved resolved = editor.positions().get("loading_orbit");
+            double radius = Math.min(resolved.width(), resolved.height()) * 0.25;
+            require(editor.keyPressed(GLFW.GLFW_KEY_R, 0, 0), "Loading editor did not handle R");
+            drag(editor, editor.screenPoint(resolved.centerX() + radius, resolved.centerY()),
+                    editor.screenPoint(resolved.centerX() + radius * Math.sqrt(0.5),
+                            resolved.centerY() + radius * Math.sqrt(0.5)));
+            editor.keyPressed(GLFW.GLFW_KEY_R, 0, 0);
+            loadingRotated = editor.draft().element("loading_orbit").copy();
+            require(Math.abs(loadingRotated.rotation - loadingMoved.rotation) > 10,
+                    "R and pointer gesture did not rotate the loading fixture");
+            check("loading-editor-rotate", "PASS", "R tool and actual pointer drag rotated the loading fixture");
+            enter(Phase.LOADING_EDITOR_RESIZE);
+        }
+
+        private void loadingEditorResize() throws IOException {
+            if (!settled(3)) return;
+            EditorScreen editor = editor();
+            Resolved resolved = editor.positions().get("loading_orbit");
+            double[] center = editor.screenPoint(resolved.centerX(), resolved.centerY());
+            double[] handle = editor.handlePoint(2);
+            drag(editor, handle, new double[]{center[0] + (handle[0] - center[0]) * 1.2,
+                    center[1] + (handle[1] - center[1]) * 1.2});
+            Element resized = editor.draft().element("loading_orbit");
+            require(resized.width > loadingRotated.width * 1.05 && resized.height > loadingRotated.height * 1.05,
+                    "Rotated loading resize handle did not grow the fixture");
+            close(resized.width / resized.height, loadingRotated.width / loadingRotated.height,
+                    0.0001, "Loading fixture resize broke its shape");
+            LayoutIO.validate(editor.draft());
+            check("loading-editor-resize", "PASS", "Actual rotated resize handle enlarged the fixture with its aspect ratio intact");
+            enter(Phase.LOADING_EDITOR_SAVE);
+        }
+
+        private void loadingEditorSave() throws IOException {
+            if (!settled(4)) return;
+            EditorScreen editor = editor();
+            if (!editor.assetsReady()) return;
+            screenshot("loading-editor-edited");
+            expectedLoadingSaved = editor.draft().copy();
+            require(expectedLoadingSaved.phase == dev.anya.themenuworks.layout.Phase.RESOURCE_LOAD,
+                    "Edited loading draft lost its phase");
+            clickLabel(editor, "Save");
+            enter(Phase.LOADING_PERSISTENCE);
+        }
+
+        private void loadingPersistence() throws IOException {
+            if (!settled(5) || mc.getOverlay() != null || !(mc.screen instanceof WorksTitleScreen)) return;
+            if (phasePersistence == null) {
+                phasePersistence = runtime.background(() -> {
+                    try {
+                        return new PhasePersistenceEvidence(runtime.io.load(), runtime.loadingScenes.io.load(),
+                                sha256(Files.readString(runtime.io.currentPath(), StandardCharsets.UTF_8)));
+                    } catch (IOException failure) { throw new java.util.concurrent.CompletionException(failure); }
+                });
+                return;
+            }
+            if (!phasePersistence.isDone()) return;
+            PhasePersistenceEvidence evidence = phasePersistence.join();
+            require(evidence.title.valid() && evidence.title.layout().phase == dev.anya.themenuworks.layout.Phase.TITLE,
+                    "Loading Save damaged the title layout file");
+            require(evidence.loading.valid() && !evidence.loading.recovered()
+                            && evidence.loading.layout().phase == dev.anya.themenuworks.layout.Phase.RESOURCE_LOAD,
+                    "Loading Save did not independently reload as the current RESOURCE_LOAD layout");
+            require(runtime.loadingScenes.io.currentPath().getFileName().toString().equals("loading-layout.json"),
+                    "Loading Save did not use its separate phase filename");
+            require(!runtime.io.currentPath().equals(runtime.loadingScenes.io.currentPath()),
+                    "Title and loading phase share a persistence path");
+            require(titleFileHashBeforeLoading.equals(evidence.titleFileHash),
+                    "Loading editor changed the title JSON file bytes");
+            require(LayoutIO.toJson(evidence.title.layout()).equals(LayoutIO.toJson(expectedSaved))
+                            && LayoutIO.toJson(runtime.layout()).equals(LayoutIO.toJson(expectedSaved)),
+                    "Loading editor changed the saved or active title layout");
+            require(LayoutIO.toJson(evidence.loading.layout()).equals(LayoutIO.toJson(expectedLoadingSaved))
+                            && LayoutIO.toJson(runtime.loadingScenes.layout()).equals(LayoutIO.toJson(expectedLoadingSaved)),
+                    "Saved loading layout differs from its editor draft or applied runtime layout");
+            String loadingHash = sha256(LayoutIO.toJson(expectedLoadingSaved));
+            Files.writeString(output.resolve("expected-loading-layout.sha256"), loadingHash + "\n", StandardCharsets.US_ASCII);
+            report.put("savedCanonicalLoadingLayoutSha256", loadingHash);
+            report.put("titleFileSha256BeforeAndAfterLoadingSave", titleFileHashBeforeLoading);
+            check("loading-editor-persistence", "PASS", "Loading Save persisted and applied the RESOURCE_LOAD draft through its independent LayoutIO");
+            check("phase-file-isolation", "PASS", "loading-layout.json reloaded identically; title layout.json retained identical file bytes and runtime JSON");
+            enter(Phase.RESOURCE_RELOAD);
+        }
+
+        private record PhasePersistenceEvidence(LayoutIO.LoadResult title, LayoutIO.LoadResult loading, String titleFileHash) { }
+
+        private void resourceReload() {
+            if (!settled(3)) return;
+            require(mc.getOverlay() == null && mc.screen instanceof WorksTitleScreen,
+                    "Resource reload must begin from the real title without another overlay");
+            sessionBeforeReload = LoadingSmoke.lastSessionId();
+            report.put("resourceReloadRequestedAtMillis", elapsedMillis());
+            resourceReload = mc.reloadResourcePacks();
+            require(resourceReload != null, "Minecraft returned no resource-reload completion future");
+            enter(Phase.RESOURCE_RELOAD_WAIT);
+        }
+
+        private void resourceReloadWait() throws IOException {
+            if (!settled(4) || !resourceReload.isDone() || mc.getOverlay() != null) return;
+            resourceReload.join();
+            LoadingSmoke.assertReloadAfter(sessionBeforeReload);
+            require(!runtime.hasFailed(), "Title failed after resource reload: " + runtime.status());
+            require(mc.screen instanceof WorksTitleScreen, "Resource reload did not return to the usable title");
+            require(LayoutIO.toJson(runtime.layout()).equals(LayoutIO.toJson(expectedSaved))
+                            && LayoutIO.toJson(runtime.loadingScenes.layout()).equals(LayoutIO.toJson(expectedLoadingSaved)),
+                    "Real resource reload changed either saved scene");
+            check("real-resource-reload", "PASS", "Minecraft.reloadResourcePacks future completed normally, its native overlay closed, and a new custom loading session was captured");
+            screenshot("loading-reload-returned-title");
+            clickTitle("options");
+            enter(Phase.RESOURCE_RELOAD_OPTIONS);
+        }
+
+        private void resourceReloadOptions() {
+            if (!settled(4)) return;
+            require(mc.screen != null && mc.screen.getClass().getSimpleName().equals("OptionsScreen"),
+                    "Title Options callback failed after actual resource reload");
+            check("post-reload-title-options", "PASS", "Native OptionsScreen opened after the real loading completion callback");
+            runtime.returnToTitle();
+            enter(Phase.RESOURCE_RELOAD_RETURN);
+        }
+
+        private void resourceReloadReturn() {
+            if (!settled(4)) return;
+            require(mc.screen instanceof WorksTitleScreen && titleButton("singleplayer").active
+                            && titleButton("options").active && titleButton("quit").active,
+                    "Required title actions are unavailable after resource reload");
             enter(Phase.FINISH);
         }
 
@@ -568,6 +774,7 @@ public final class ClientSmoke {
             require(!runtime.hasFailed(), "Restarted client failed to load the saved layout: " + runtime.status());
             if (mc.getOverlay() != null || !(mc.screen instanceof WorksTitleScreen title)) return;
             if (firstReadyMillis < 0) {
+                LoadingSmoke.assertCold(false);
                 firstReadyMillis = elapsedMillis();
                 firstReadyTick = ticks;
                 fixtureId = title.layout.elements.stream().filter(e -> e.kind == Kind.IMAGE
@@ -577,31 +784,91 @@ public final class ClientSmoke {
                 restartEvidence = runtime.background(() -> {
                     try {
                         String expectedHash = Files.readString(normalOutput.resolve("expected-layout.sha256"), StandardCharsets.US_ASCII).trim();
+                        String expectedLoadingHash = Files.readString(normalOutput.resolve("expected-loading-layout.sha256"), StandardCharsets.US_ASCII).trim();
                         var previous = JsonParser.parseString(Files.readString(normalOutput.resolve("result.json"), StandardCharsets.UTF_8)).getAsJsonObject();
                         require(previous.get("status").getAsString().equals("PASS"), "Prior normal scenario did not pass");
-                        return new RestartEvidence(expectedHash, previous.get("processId").getAsLong(), runtime.io.load());
+                        return new RestartEvidence(expectedHash, expectedLoadingHash, previous.get("processId").getAsLong(),
+                                runtime.io.load(), runtime.loadingScenes.io.load());
                     } catch (IOException failure) { throw new java.util.concurrent.CompletionException(failure); }
                 });
             }
             if (ticks - firstReadyTick < 4 || !restartEvidence.isDone()) return;
             RestartEvidence evidence = restartEvidence.join();
             require(evidence.expectedHash.matches("[0-9a-f]{64}"), "Prior saved-layout SHA-256 is malformed");
+            require(evidence.expectedLoadingHash.matches("[0-9a-f]{64}"), "Prior saved loading-layout SHA-256 is malformed");
             require(evidence.previousProcessId != ProcessHandle.current().pid(), "Restart reused the previous client process");
             require(evidence.loaded.valid() && !evidence.loaded.recovered(), "Restart did not load the current saved layout directly");
             String diskHash = sha256(LayoutIO.toJson(evidence.loaded.layout()));
             String runtimeHash = sha256(LayoutIO.toJson(runtime.layout()));
             require(evidence.expectedHash.equals(diskHash) && diskHash.equals(runtimeHash), "Layout changed across the independent JVM restart");
+            require(evidence.loadingLoaded.valid() && !evidence.loadingLoaded.recovered()
+                            && evidence.loadingLoaded.layout().phase == dev.anya.themenuworks.layout.Phase.RESOURCE_LOAD,
+                    "Restart did not load the current saved loading phase directly");
+            String loadingDiskHash = sha256(LayoutIO.toJson(evidence.loadingLoaded.layout()));
+            String loadingRuntimeHash = sha256(LayoutIO.toJson(runtime.loadingScenes.layout()));
+            require(evidence.expectedLoadingHash.equals(loadingDiskHash) && loadingDiskHash.equals(loadingRuntimeHash),
+                    "Loading layout changed across the independent JVM restart");
             verifyFixture("restarted-title");
             report.put("previousProcessId", evidence.previousProcessId);
             report.put("expectedCanonicalLayoutSha256", evidence.expectedHash);
             report.put("actualCanonicalLayoutSha256", runtimeHash);
+            report.put("expectedCanonicalLoadingLayoutSha256", evidence.expectedLoadingHash);
+            report.put("actualCanonicalLoadingLayoutSha256", loadingRuntimeHash);
             check("restart-cold-start", "PASS", "A separate client JVM reached the custom title using the saved layout");
             check("restart-persistence", "PASS", "Saved canonical SHA-256 matches both disk reload and runtime layout in a different JVM process");
+            check("restart-loading-persistence", "PASS", "Loading phase has the same independently saved canonical SHA-256 on disk and at runtime in a new JVM");
             screenshot("restarted-saved-title");
             enter(Phase.FINISH);
         }
 
-        private record RestartEvidence(String expectedHash, long previousProcessId, LayoutIO.LoadResult loaded) { }
+        private record RestartEvidence(String expectedHash, String expectedLoadingHash, long previousProcessId,
+                                       LayoutIO.LoadResult loaded, LayoutIO.LoadResult loadingLoaded) { }
+
+        private boolean isLoadingFailureScenario() {
+            return Set.of("loading-missing", "loading-corrupt", "loading-bad-layout").contains(scenario);
+        }
+
+        private void loadingErrorWait() throws IOException {
+            require(!runtime.hasFailed(), "A failed loading scene damaged the valid title: " + runtime.status());
+            if (mc.getOverlay() != null || !(mc.screen instanceof WorksTitleScreen)) return;
+            if (firstReadyMillis < 0) {
+                firstReadyMillis = elapsedMillis();
+                firstReadyTick = ticks;
+                LoadingSmoke.assertCold(true);
+                loadingFailureTitleEvidence = runtime.background(runtime.io::load);
+            }
+            if (ticks - firstReadyTick < 4 || !loadingFailureTitleEvidence.isDone()) return;
+            require(Boolean.TRUE.equals(runtime.loadingScenes.diagnostics().get("failed")),
+                    "Loading error scenario did not retain failure diagnostics");
+            LayoutIO.LoadResult titleDisk = loadingFailureTitleEvidence.join();
+            require(titleDisk.valid() && titleDisk.layout().phase == dev.anya.themenuworks.layout.Phase.TITLE,
+                    "Loading failure corrupted title-phase disk persistence");
+            require(LayoutIO.toJson(titleDisk.layout()).equals(LayoutIO.toJson(runtime.layout())),
+                    "Loading failure changed the active title from its valid disk layout");
+            require(titleButton("singleplayer").active && titleButton("options").active && titleButton("quit").active,
+                    "Title controls are unusable after loading fallback");
+            check("loading-failure-native-fallback", "PASS", "Rejected loading fixture kept native resource-overlay frames visible, captured original PNGs, and completed loading without a custom scene");
+            check("loading-failure-phase-isolation", "PASS", "Title disk layout remains valid and matches the usable runtime title after loading-scene failure");
+            screenshot("loading-fallback-usable-title");
+            clickTitle("options");
+            enter(Phase.LOADING_ERROR_OPTIONS);
+        }
+
+        private void loadingErrorOptions() {
+            if (!settled(4)) return;
+            require(mc.screen != null && mc.screen.getClass().getSimpleName().equals("OptionsScreen"),
+                    "Title Options callback failed after native loading fallback");
+            check("loading-fallback-title-options", "PASS", "Valid title opened native Options after failed loading-scene preparation");
+            runtime.returnToTitle();
+            enter(Phase.LOADING_ERROR_RETURN);
+        }
+
+        private void loadingErrorReturn() {
+            if (!settled(4)) return;
+            require(mc.screen instanceof WorksTitleScreen && titleButton("quit").active,
+                    "Valid title did not return after loading fallback Options");
+            enter(Phase.FINISH);
+        }
 
         private void errorWait() throws IOException {
             require(!customObserved, "Failure scenario briefly replaced vanilla with a custom screen");
@@ -651,7 +918,7 @@ public final class ClientSmoke {
                 check("animated-upload", "PASS", "Observed distinct uploaded frame indices: " + uploadedAnimationFrames);
                 check("title-chrome", "PASS", "Edit, Vanilla, Language and Access remained visible, inside bounds and reachable at every viewport");
                 clickTitle("quit");
-            } else if (scenario.equals("restart")) clickTitle("quit");
+            } else if (scenario.equals("restart") || isLoadingFailureScenario()) clickTitle("quit");
             else clickNative("menu.quit");
             check("quit-action", "PASS", "Actual native Quit callback invoked after the acceptance sequence");
             report.put("status", "PASS");
@@ -678,6 +945,8 @@ public final class ClientSmoke {
 
         private void writeReport() throws IOException {
             Files.createDirectories(output);
+            LoadingSmoke.writeEvidence();
+            report.put("loadingEvidence", LoadingSmoke.summary());
             report.put("finishedUtc", Instant.now().toString());
             report.put("elapsedMillisFromFirstClientTick", elapsedMillis());
             report.put("clientTicksObserved", ticks);
@@ -687,13 +956,14 @@ public final class ClientSmoke {
             report.put("customScreenObserved", customObserved);
             report.put("peakObservedJavaHeapBytes", peakHeapBytes);
             report.put("peakObservedDecodedFrameBytes", peakDecodedBytes);
-            report.put("decodedFrameMetricScope", "Shared AssetLoader retained-frame ownership across title and editor; excludes decode scratch and GPU copies");
+            report.put("decodedFrameMetricScope", "Shared AssetLoader ownership across title, loading and editor sampled on client ticks; excludes decode scratch and GPU copies. Cold loading frame metrics are in loadingEvidence.");
             report.put("peakObservedNativeTexturePixelBytes", peakNativePixelBytes);
             report.put("nativePixelMetricScope", "Observed title SceneTextures native pixels; editor-native and graphics-driver allocations are not included");
             report.put("maxObservedTextureStepNanos", maxTextureStepNanos);
             report.put("distinctUploadedAnimationFrames", uploadedAnimationFrames);
             report.put("slowReaderCompleted", slowEndedNanos != 0);
             report.put("runtimeStatus", runtime.status());
+            report.put("loadingRuntimeDiagnostics", runtime.loadingScenes.diagnostics());
             String json = new GsonBuilder().setPrettyPrinting().create().toJson(report) + "\n";
             Files.writeString(output.resolve("result.json"), json, StandardCharsets.UTF_8);
         }

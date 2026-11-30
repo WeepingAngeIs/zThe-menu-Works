@@ -30,7 +30,7 @@ public final class LayoutGeometry {
     }
 
     /**
-     * Protect native-action button space from decorative overlays. Backgrounds intentionally
+     * Protect native-action buttons and loading indicators from decorative overlays. Backgrounds intentionally
      * remain behind controls. The returned map retains document order and does not mutate it.
      */
     public static Map<String, Resolved> resolve(Layout layout, double viewportWidth, double viewportHeight) {
@@ -40,12 +40,12 @@ public final class LayoutGeometry {
         for (Element element : layout.elements) {
             Resolved resolved = resolve(element, viewportWidth, viewportHeight);
             result.put(element.id, resolved);
-            if (element.kind == Kind.BUTTON && resolved.visible()) {
+            if (element.kind.isProtected() && resolved.visible()) {
                 controls.add(resolved.bounds().expanded(CONTROL_GAP * scale));
             }
         }
         for (Element element : layout.elements) {
-            if (element.kind == Kind.BUTTON || element.background) continue;
+            if (element.kind.isProtected() || element.background) continue;
             Resolved resolved = result.get(element.id);
             if (!resolved.visible() || !intersectsAny(resolved.bounds(), controls)) continue;
             // An anchored box is nested when uniformly shrunk. Search the largest safe fit.
@@ -71,11 +71,16 @@ public final class LayoutGeometry {
         return result;
     }
 
-    /** A caller can retain the vanilla title if an edited set of buttons collides. */
+    /** Compatibility alias: now includes loading progress/status controls as well as buttons. */
     public static boolean buttonsOverlap(Layout layout, double viewportWidth, double viewportHeight) {
+        return controlsOverlap(layout, viewportWidth, viewportHeight);
+    }
+
+    /** A caller retains the appropriate vanilla screen if required controls or indicators collide. */
+    public static boolean controlsOverlap(Layout layout, double viewportWidth, double viewportHeight) {
         List<Rect> buttons = new ArrayList<>();
         for (Element element : layout.elements) {
-            if (element.kind != Kind.BUTTON || !element.visible) continue;
+            if (!element.kind.isProtected() || !element.visible) continue;
             Resolved resolved = resolve(element, viewportWidth, viewportHeight);
             if (!resolved.visible() || intersectsAny(resolved.bounds(), buttons)) return true;
             buttons.add(resolved.bounds());
@@ -177,9 +182,8 @@ public final class LayoutGeometry {
             designWidth = element.width * factor;
             designHeight = element.height * factor;
         }
-        boolean iconButton = element.kind == Kind.BUTTON && !element.asset.isEmpty() && element.text.isEmpty();
-        double minWidth = element.kind == Kind.BUTTON ? (iconButton ? 12 : 32) : 4;
-        double minHeight = element.kind == Kind.BUTTON ? 12 : 4;
+        double minWidth = minimumWidth(element);
+        double minHeight = minimumHeight(element);
         if (element.keepAspect) {
             double lowerFit = Math.max(1, Math.max(minWidth / designWidth, minHeight / designHeight));
             designWidth *= lowerFit;
@@ -198,6 +202,22 @@ public final class LayoutGeometry {
     public static double snap(double value, double grid) {
         return grid > 0 && Double.isFinite(value) && Double.isFinite(grid)
                 ? Math.rint(value / grid) * grid : value;
+    }
+
+    /** Shared by validation and both mouse/keyboard resize paths. */
+    public static double minimumWidth(Element element) {
+        if (element.kind.isIndicator()) return 48;
+        boolean icon = element.kind == Kind.BUTTON && element.asset != null && !element.asset.isEmpty()
+                && "".equals(element.text);
+        return element.kind == Kind.BUTTON ? (icon ? 12 : 32) : 4;
+    }
+
+    public static double minimumHeight(Element element) {
+        return switch (element.kind) {
+            case BUTTON, STATUS -> 12;
+            case PROGRESS -> 8;
+            default -> 4;
+        };
     }
 
     private static double clamp(double value, double minimum, double maximum) {

@@ -5,14 +5,16 @@ import java.util.List;
 
 /** Versioned layout document. The demonstration is deliberately not labelled as Unyielding. */
 public final class Layout {
-    public static final int CURRENT_VERSION = 1;
+    public static final int CURRENT_VERSION = 2;
     public int version = CURRENT_VERSION;
+    public Phase phase = Phase.TITLE;
     public String name = "Demonstration layout";
     public List<Element> elements = new ArrayList<>();
 
     public Layout copy() {
         Layout copy = new Layout();
         copy.version = version;
+        copy.phase = phase;
         copy.name = name;
         copy.elements = new ArrayList<>(elements.size());
         for (Element element : elements) copy.elements.add(element.copy());
@@ -77,6 +79,82 @@ public final class Layout {
 
         Element orbit = new Element();
         orbit.id = "demo_orbit";
+        orbit.kind = Kind.IMAGE;
+        orbit.anchor = Anchor.BOTTOM_RIGHT;
+        orbit.x = -16;
+        orbit.y = -16;
+        orbit.width = 72;
+        orbit.height = 72;
+        orbit.asset = "builtin:orbit.gif";
+        result.elements.add(orbit);
+        return result;
+    }
+
+    public static Layout demo(Phase phase) {
+        if (phase == null) throw new IllegalArgumentException("Layout phase is required");
+        return phase == Phase.TITLE ? demo() : resourceLoadingDemo();
+    }
+
+    /** A genuine loading scene binds its indicators to runtime state; no progress is persisted. */
+    public static Layout resourceLoadingDemo() {
+        Layout result = new Layout();
+        result.phase = Phase.RESOURCE_LOAD;
+        result.name = "Resource loading demonstration";
+
+        Element background = new Element();
+        background.id = "loading_background";
+        background.kind = Kind.RECT;
+        background.background = true;
+        background.locked = true;
+        background.width = 640;
+        background.height = 360;
+        background.color = 0xFF12182B;
+        result.elements.add(background);
+
+        Element title = new Element();
+        title.id = "loading_title";
+        title.kind = Kind.TEXT;
+        title.anchor = Anchor.TOP;
+        title.y = 58;
+        title.width = 280;
+        title.height = 28;
+        title.text = "The Menu Works";
+        title.color = 0xFFE3D9FF;
+        result.elements.add(title);
+
+        Element label = new Element();
+        label.id = "loading_demo_label";
+        label.kind = Kind.TEXT;
+        label.anchor = Anchor.TOP;
+        label.y = 92;
+        label.width = 280;
+        label.height = 16;
+        label.text = "Resource loading demonstration";
+        label.color = 0xFFB7BED9;
+        result.elements.add(label);
+
+        Element progress = new Element();
+        progress.id = "loading_progress";
+        progress.kind = Kind.PROGRESS;
+        progress.width = 280;
+        progress.height = 16;
+        progress.y = 12;
+        progress.keepAspect = false;
+        progress.color = 0xFFBBA1EA;
+        result.elements.add(progress);
+
+        Element status = new Element();
+        status.id = "loading_status";
+        status.kind = Kind.STATUS;
+        status.width = 300;
+        status.height = 18;
+        status.y = 42;
+        status.keepAspect = false;
+        status.color = 0xFFD8E1F7;
+        result.elements.add(status);
+
+        Element orbit = new Element();
+        orbit.id = "loading_orbit";
         orbit.kind = Kind.IMAGE;
         orbit.anchor = Anchor.BOTTOM_RIGHT;
         orbit.x = -16;

@@ -1,8 +1,8 @@
-# The Menu Works Mod
+# The Menu Works Plus
 
-A compact visual title-screen editor for **Minecraft 1.21.1 / NeoForge 21.1.249**. Select an element, move it directly, resize it with handles, or rotate it. Images and animations stay relative to the screen edge or center you chose.
+A compact visual editor for the **title and later resource-loading screen** in **Minecraft 1.21.1 / NeoForge 21.1.249**. This is the same standalone mod and JAR, with mod ID `themenuworks`. Select an element, move it directly, resize it with handles, or rotate it. Images and animations stay relative to the screen edge or center you chose.
 
-This is a **client-only beta**. It edits the title screen and its own local layout/assets; it does not change servers, worlds, or gameplay. It has no music player and does not replace Cobblemon Music Presets' playback engine.
+This is a **client-only beta**. It edits its own local layouts/assets; it does not change servers, worlds, or gameplay. It has no music player and does not replace Cobblemon Music Presets' playback engine. The bootstrap provider is unchanged.
 
 The first layout is clearly marked **Demonstration layout** and includes an original geometric orbit animation. The existing Unyielding artwork is not included in the JAR.
 
@@ -13,6 +13,20 @@ Use **Menu Works** on the title screen or press **F8**. On The Menu Works' title
 If FancyMenu is installed, The Menu Works leaves its title in control initially. Opening the editor is safe to preview; **Save** explicitly enables the edited title. A previously saved `layout.json` records that choice for later launches. This does not disable FancyMenu, delete its layouts, or change its global music settings.
 
 Without FancyMenu, the demonstration appears once its assets are ready. The ordinary title remains usable while work is loading.
+
+## Resource-loading editor and bootstrap boundary
+
+Open the title editor, then **More → Loading screen editor**. The same selection, drag, corner-resize, rotation, anchor, snap, preview and undo controls edit a separate loading layout. **More → Title screen editor** switches back, with a discard prompt for unsaved changes.
+
+The loading layout supports local images/GIFs, logos, rectangles, static labels, a **Progress** element and a **Status** element. Progress comes directly from Minecraft's active `ReloadInstance.getActualProgress()`; status distinguishes loading resources from completion. Progress/status cannot be replaced with manually entered values. Editor preview is explicitly labelled and uses an example value of 42%; it does not start a reload or claim actual progress.
+
+Saved loading changes apply on the next resource reload or launch. With Drippy installed, the existing loading appearance remains in control until a loading layout is explicitly saved. **F6 during a resource overlay**, or **More → Use native loading this session**, selects the native loading display for that session. The original overlay always retains its reload lifecycle, completion callback, error handling and dismissal; Menu Works draws only after it. Missing/corrupt assets or invalid loading layouts disable the custom loading decoration while leaving that native display active. A loading failure does not invalidate the title layout.
+
+The cold resource phase uses original code-drawn ASCII lettering instead of depending on Minecraft's not-yet-loaded font resources. Lowercase appears as uppercase; unsupported characters appear as `?`. PNG/JPEG/GIF logos and decorations remain available. Loading text rendering is bounded, and the shared existing asset limits still apply.
+
+**The bootstrap window is a distinct, earlier phase and is not replaced by this ordinary mod JAR.** NeoForge 21.1.249 discovers early-window providers in the SERVICE module layer before ordinary mods. Adding that service declaration to this JAR prevents its later discovery as the title/editor mod; ordinary nested dependencies are too late. No early service, second JAR, nested bootstrap component, or automatic change to `fml.toml` is shipped.
+
+The Unyielding exports use two Drippy JARs. The early provider reflects a class from the main Drippy JAR at handoff, so neither is independently removable under that configuration. The original loading artwork was audited but is not bundled or automatically converted. Its `spac.gif` exceeds the bounded image loader's limits. See [the full loading-source inventory and exact limitation](docs/LOADING_SOURCE.md). The original demonstration is the supported starting point for the new editor.
 
 ## Make a layout
 
@@ -99,7 +113,7 @@ It copies verified local images into `config/themenuworks/assets/imported/unyiel
 
 **The supplied exports do not contain the reported bottom-right Miku title animation.** To convert that exact newer setup, provide the affected instance's full `config/fancymenu/` folder plus the animation and any referenced assets stored elsewhere. The original orbit fixture exercises the same anchoring mechanism independently.
 
-FancyMenu is still used for the pack's **loading screen, multiplayer screen, universal backgrounds, window branding, and menu music**. Do not remove it on the strength of this title-only mod. Its global `menu.ogg` configuration remains a separate migration decision when Cobblemon Music Presets owns playback.
+FancyMenu is still used for the pack's **loading screen, multiplayer screen, universal backgrounds, window branding, and menu music**. This standalone editor does not establish that FancyMenu is removable. Its global `menu.ogg` configuration remains a separate migration decision when Cobblemon Music Presets owns playback.
 
 See [Unyielding source provenance and conversion](docs/UNYIELDING_SOURCE.md) for exact hashes, source coordinates, other FancyMenu uses, and known limits.
 
@@ -110,6 +124,8 @@ The mod stores its layout in:
 ```text
 config/themenuworks/layout.json
 config/themenuworks/layout.last-good.json
+config/themenuworks/loading-layout.json
+config/themenuworks/loading-layout.last-good.json
 ```
 
 Saves validate the complete layout and use a temporary file plus atomic replacement. A previous valid saved layout becomes the last-good backup. Loading a corrupt current file tries that backup without rewriting the broken file. If both fail, the vanilla title remains available. A later successful save preserves an invalid original under a `layout.invalid-<id>.json` name.
@@ -117,6 +133,8 @@ Saves validate the complete layout and use a temporary file plus atomic replacem
 Missing files, corrupt images, oversized animations, decode deadlines, and rendering failures keep or return to a working title rather than intentionally replacing it with a blank canvas. Use **F8** to correct the reference or layout. The editor's demo remains available as a recovery starting point; saving a replacement is an explicit choice.
 
 The JSON is human-editable, but the editor is the main workflow. Unsupported fields/actions, duplicate IDs, non-finite coordinates, unsafe paths, and invalid essential-button sets are rejected.
+
+Version 1 title layouts remain readable and are upgraded to version 2 in memory only. An explicit Save writes the new version and preserves the prior valid bytes in the backup. Version 2 identifies `TITLE` or `RESOURCE_LOAD` explicitly; each phase's file and recovery backup are isolated. Loading layouts require visible protected progress and status indicators and cannot contain gameplay/action buttons.
 
 ## Build and verification
 

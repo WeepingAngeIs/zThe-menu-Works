@@ -118,12 +118,13 @@ class LayoutIOTest {
     @Test
     void strictJsonRejectsLenientSyntaxDuplicatesCoercionAndUnknownFields() {
         String valid = LayoutIO.toJson(Layout.demo());
+        String versionField = "\"version\": " + Layout.CURRENT_VERSION;
         assertThrows(IllegalArgumentException.class, () -> LayoutIO.parse(valid + " {}"));
-        assertThrows(IllegalArgumentException.class, () -> LayoutIO.parse(valid.replace("\"version\": 1", "\"version\": 1, \"version\": 1")));
-        assertThrows(IllegalArgumentException.class, () -> LayoutIO.parse(valid.replace("\"version\": 1", "version: 1")));
-        assertThrows(IllegalArgumentException.class, () -> LayoutIO.parse(valid.replace("\"version\": 1", "\"version\": 1.5")));
-        assertThrows(IllegalArgumentException.class, () -> LayoutIO.parse(valid.replace("\"version\": 1", "\"version\": \"1\"")));
-        assertThrows(IllegalArgumentException.class, () -> LayoutIO.parse(valid.replace("\"version\": 1", "\"version\": 1, \"unexpected\": true")));
+        assertThrows(IllegalArgumentException.class, () -> LayoutIO.parse(valid.replace(versionField, versionField + ", " + versionField)));
+        assertThrows(IllegalArgumentException.class, () -> LayoutIO.parse(valid.replace(versionField, "version: 2")));
+        assertThrows(IllegalArgumentException.class, () -> LayoutIO.parse(valid.replace(versionField, "\"version\": 2.5")));
+        assertThrows(IllegalArgumentException.class, () -> LayoutIO.parse(valid.replace(versionField, "\"version\": \"2\"")));
+        assertThrows(IllegalArgumentException.class, () -> LayoutIO.parse(valid.replace(versionField, versionField + ", \"unexpected\": true")));
         assertThrows(IllegalArgumentException.class, () -> LayoutIO.parse(valid.replaceFirst("\"visible\": true", "\"visible\": \"true\"")));
         assertThrows(IllegalArgumentException.class, () -> LayoutIO.parse(valid.replaceFirst("\"visible\": true", "\"visible\": null")));
         assertThrows(IllegalArgumentException.class, () -> LayoutIO.parse(valid.replaceFirst("\"width\": 640.0", "\"width\": \"640\"")));

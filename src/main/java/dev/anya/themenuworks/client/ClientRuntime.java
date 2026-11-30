@@ -6,6 +6,7 @@ import dev.anya.themenuworks.layout.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.network.chat.Component;
 import net.neoforged.fml.ModList;
@@ -20,11 +21,12 @@ import java.util.function.Supplier;
 
 public final class ClientRuntime {
     public static final Logger LOG = LogUtils.getLogger();
-    public static ClientRuntime INSTANCE;
+    public static volatile ClientRuntime INSTANCE;
     final Path directory = FMLPaths.CONFIGDIR.get().resolve("themenuworks");
     final Path assetsRoot = directory.resolve("assets");
     final LayoutIO io = new LayoutIO(directory);
     final AssetLoader loader = new AssetLoader(assetsRoot);
+    final LoadingScenes loadingScenes;
     private final ThreadPoolExecutor files = new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS,
             new ArrayBlockingQueue<>(4), runnable -> {
                 Thread t = new Thread(runnable, "The Menu Works layout IO"); t.setDaemon(true); return t;
@@ -33,12 +35,15 @@ public final class ClientRuntime {
     private AssetBatch pending;
     private SceneTextures textures;
     private Layout layout = Layout.demo();
-    private boolean started, enabled, failed, shutdown, editorRequested;
+    private boolean started, enabled, failed, shutdown;
+    private DeferredEditor deferredEditor;
     private long preparationStart;
     private String status = "Preparing menu; vanilla remains available";
     private java.lang.reflect.Method smokeTick;
 
-    public ClientRuntime() { INSTANCE = this; }
+    private record DeferredEditor(Phase phase, Screen source) { }
+
+    public ClientRuntime() { loadingScenes = new LoadingScenes(this); INSTANCE = this; }
     public Layout layout() { return layout; }
     SceneTextures textures() { return textures; }
     public String status() { return status; }
@@ -71,6 +76,7 @@ public final class ClientRuntime {
         if (shutdown) return;
         Minecraft mc = Minecraft.getInstance();
         if (!started) start();
+        loadingScenes.tick();
         try {
             if (loading != null && loading.isDone()) {
                 var completed = loading; loading = null;
@@ -91,15 +97,12 @@ public final class ClientRuntime {
                     textures.prepareStep();
                 } else if (mc.screen instanceof WorksTitleScreen && mc.getOverlay() == null) textures.animate();
             }
-            if (mc.getOverlay() == null && mc.screen instanceof TitleScreen
+            if (deferredEditor == null && mc.getOverlay() == null && mc.screen instanceof TitleScreen
                     && !(mc.screen instanceof VanillaFallbackScreen) && enabled && ready()) {
                 mc.setScreen(new WorksTitleScreen(this));
             }
         } catch (RuntimeException error) { fail("Could not load menu assets. Vanilla is available; F8 opens the editor.", error); }
-        if (editorRequested && loading == null) {
-            editorRequested = false;
-            if (mc.screen instanceof TitleScreen || mc.screen instanceof WorksTitleScreen) openEditor();
-        }
+        resumeDeferredEditor(mc);
         if (smokeTick != null) {
             try { smokeTick.invoke(null, this); }
             catch (ReflectiveOperationException e) { LOG.error("CI driver failed", e); smokeTick = null; }
@@ -131,14 +134,40 @@ public final class ClientRuntime {
     }
     public void openEditor() {
         if (!started) start();
+        Minecraft mc = Minecraft.getInstance();
+        deferredEditor = null;
         if (loading != null) {
-            editorRequested = true;
+            deferredEditor = new DeferredEditor(Phase.TITLE, mc.screen);
             status = "Reading the saved layout; the editor will open shortly";
             return;
         }
         if (pending != null) {pending.close();pending=null;}
         if (textures != null) {textures.close();textures=null;}
-        Minecraft.getInstance().setScreen(new EditorScreen(this, layout.copy()));
+        mc.setScreen(new EditorScreen(this, layout.copy()));
+    }
+    public void openLoadingEditor() {
+        Minecraft mc = Minecraft.getInstance();
+        deferredEditor = null;
+        if (!loadingScenes.readyForEditor()) {
+            deferredEditor = new DeferredEditor(Phase.RESOURCE_LOAD, mc.screen);
+            return;
+        }
+        if (pending != null) {pending.close();pending=null;}
+        if (textures != null) {textures.close();textures=null;}
+        loadingScenes.prepareForEditor();
+        mc.setScreen(new EditorScreen(this, loadingScenes.layout().copy()));
+    }
+
+    private void resumeDeferredEditor(Minecraft mc) {
+        DeferredEditor request = deferredEditor;
+        if (request == null) return;
+        // Editor phase switches may originate in their choice/confirmation screen. Preserve
+        // that exact screen, and never open later over a screen the user navigated to instead.
+        if (mc.screen != request.source()) { deferredEditor = null; return; }
+        if (request.phase() == Phase.TITLE ? loading != null : !loadingScenes.readyForEditor()) return;
+        deferredEditor = null;
+        if (request.phase() == Phase.TITLE) openEditor();
+        else openLoadingEditor();
     }
     public void showVanilla() {
         enabled = false;
@@ -152,11 +181,16 @@ public final class ClientRuntime {
     CompletableFuture<Void> save(Layout candidate) {
         Layout snapshot = candidate.copy();
         return background(() -> {
-            try { io.save(snapshot); return null; }
+            try { (snapshot.phase == Phase.TITLE ? io : loadingScenes.io).save(snapshot); return null; }
             catch (Exception e) { throw new CompletionException(e); }
         });
     }
     void applySaved(Layout saved) {
+        if (saved.phase == Phase.RESOURCE_LOAD) {
+            loadingScenes.applySaved(saved);
+            returnToTitle();
+            return;
+        }
         layout = saved.copy(); enabled = true; failed = false;
         status = "Loaded " + layout.name;
         loadAssets(layout);

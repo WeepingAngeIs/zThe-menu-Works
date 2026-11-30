@@ -37,6 +37,15 @@ not compile or test the mod.
 No open-source artwork licence is inferred. In particular, the project does not
 apply the MIT designation from the user's separate Jail project to this fixture.
 
+## Original loading text glyphs
+
+`LoadingVisuals.java` contains original code-authored 5-by-7 geometric letter,
+digit and punctuation patterns created for this project in 2026. They use only
+filled rectangles, do not load or reproduce a third-party font file, and are
+copyright (c) 2026 anya6666, all rights reserved. They provide bounded ASCII
+loading text before Minecraft's resource font is ready; they are not a Unicode
+font system. The loading demonstration reuses the original orbit GIF above.
+
 ## User assets and the opt-in Unyielding importer
 
 The test JAR does not bundle the inspected FancyMenu artwork, custom button

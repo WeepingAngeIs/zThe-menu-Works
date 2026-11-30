@@ -27,11 +27,32 @@ test injection, not evidence about the decode time of any user artwork.
 
 Each process writes `run-ci/menuworks-smoke/<scenario>/result.json` and screenshots. A passing
 process writes `status: PASS` only after completing every required phase and invoking Quit.
-Failures include a stack trace and exit code 1. A 90-second timeout starts at the first client
+Failures include a stack trace and exit code 1. A 150-second timeout starts at the first client
 tick. Heap usage and maximum texture-step duration are observations, not controlled benchmarks.
 
 Not covered by this harness: the user's current Miku file, exact installed pack, Realms login,
 world/server entry, actual browser launches, or a full FancyMenu replacement.
+
+## Loading phases added in 0.2
+
+The current branch adds a passive later-resource-overlay renderer and a separate loading editor.
+The new hosted checks must capture the stock FML bootstrap window externally before its exact
+native title changes at handoff, and capture the actual Minecraft resource overlay from its
+framebuffer. The bootstrap image documents the unchanged stock provider; it is not proof of
+Drippy bootstrap replacement. The loading frame observer is CI-only and excluded from the JAR.
+
+The normal sequence checks actual initial loading, loading-editor gestures and phase-isolated
+Save, then calls Minecraft's real resource reload and waits for its future and overlay dismissal.
+Restart checks both saved phases in a fresh JVM. Separate missing/corrupt/invalid-loading-layout
+scenarios retain a native loading overlay and a working title. The fixture uses original assets.
+The editor's example 42% preview must be labelled separately from actual reload progress.
+
+Future artifacts use `menu-works-evidence-<run-id>-<commit>` and contain an index with source/run,
+JAR checksums, original captures and headless results. No local build or test run is allowed.
+These authored checks only become passing evidence when the identified hosted run succeeds.
+The runtime checks use the development client's compiled classes from that commit. The attached
+ordinary mod JAR is packaged from the same output, with both smoke observers excluded, and its
+archive contents/integrity are checked independently. This is not a packaged-JAR installation test.
 
 ## Fresh-process persistence and rendering checks
 

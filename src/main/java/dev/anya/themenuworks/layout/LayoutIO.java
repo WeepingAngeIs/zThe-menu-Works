@@ -36,18 +36,28 @@ public final class LayoutIO {
     private static final Set<String> ACTIONS = Set.of("singleplayer", "multiplayer", "realms", "mods",
             "options", "quit", "accessibility", "language");
     private static final Set<String> REQUIRED_ACTIONS = Set.of("singleplayer", "multiplayer", "options", "quit");
-    private static final Set<String> LAYOUT_FIELDS = Set.of("version", "name", "elements");
+    private static final Set<String> LAYOUT_FIELDS = Set.of("version", "phase", "name", "elements");
     private static final Set<String> ELEMENT_FIELDS = Set.of("id", "kind", "anchor", "x", "y", "width", "height",
             "rotation", "visible", "locked", "keepAspect", "background", "asset", "hoverAsset", "text", "action", "color");
     private final Path directory;
+    private final Phase phase;
+    private final String stem;
     private Path preservedInvalidPath;
 
     public LayoutIO(Path directory) {
-        this.directory = directory.toAbsolutePath().normalize();
+        this(directory, Phase.TITLE);
     }
 
-    public Path currentPath() { return directory.resolve("layout.json"); }
-    public Path backupPath() { return directory.resolve("layout.last-good.json"); }
+    public LayoutIO(Path directory, Phase phase) {
+        if (phase == null) throw new IllegalArgumentException("Layout phase is required");
+        this.directory = directory.toAbsolutePath().normalize();
+        this.phase = phase;
+        this.stem = phase == Phase.TITLE ? "layout" : "loading-layout";
+    }
+
+    public Phase phase() { return phase; }
+    public Path currentPath() { return directory.resolve(stem + ".json"); }
+    public Path backupPath() { return directory.resolve(stem + ".last-good.json"); }
 
     /** Non-null after a save preserved an invalid original instead of overwriting its bytes. */
     public Path preservedInvalidPath() { return preservedInvalidPath; }
@@ -61,11 +71,11 @@ public final class LayoutIO {
                     return new LoadResult(read(backupPath()), true, true,
                             "Saved layout is missing. Using last-good backup; files were left untouched.");
                 } catch (IOException | IllegalArgumentException ignored) {
-                    return new LoadResult(Layout.demo(), false, false,
-                            "Saved layout is missing and backup is invalid. Vanilla title retained.");
+                    return new LoadResult(Layout.demo(phase), false, false,
+                            "Saved layout is missing and backup is invalid. " + fallbackName() + " retained.");
                 }
             }
-            return new LoadResult(Layout.demo(), true, false, "Demonstration layout (no saved layout yet)");
+            return new LoadResult(Layout.demo(phase), true, false, "Demonstration layout (no saved layout yet)");
         }
         String failure;
         try {
@@ -81,13 +91,16 @@ public final class LayoutIO {
                 // Do not replace a malformed current or backup file while loading.
             }
         }
-        return new LoadResult(Layout.demo(), false, false,
-                "Saved layout failed: " + failure + ". Vanilla title retained; original was left untouched.");
+        return new LoadResult(Layout.demo(phase), false, false,
+                "Saved layout failed: " + failure + ". " + fallbackName() + " retained; original was left untouched.");
     }
+
+    private String fallbackName() { return phase == Phase.TITLE ? "Vanilla title" : "Vanilla loading screen"; }
 
     public void save(Layout layout) throws IOException {
         final byte[] bytes;
         try {
+            require(layout != null && layout.phase == phase, "Cannot save a different phase into " + currentPath().getFileName());
             bytes = toJson(layout).getBytes(StandardCharsets.UTF_8);
         } catch (IllegalArgumentException exception) {
             throw new IOException("Layout was not saved: " + exception.getMessage(), exception);
@@ -102,11 +115,11 @@ public final class LayoutIO {
             byte[] oldBytes = null;
             try {
                 byte[] existing = readBytes(currentPath());
-                parse(decode(existing));
+                require(parse(decode(existing)).phase == phase, "Saved layout has a different phase");
                 oldBytes = existing;
             } catch (IOException | IllegalArgumentException invalid) {
                 // Preserve the original verbatim, including oversized data, without loading it in memory.
-                preservedInvalidPath = directory.resolve("layout.invalid-" + UUID.randomUUID() + ".json");
+                preservedInvalidPath = directory.resolve(stem + ".invalid-" + UUID.randomUUID() + ".json");
                 move(currentPath(), preservedInvalidPath, false);
             }
             if (oldBytes != null) atomicWrite(backupPath(), oldBytes);
@@ -114,8 +127,10 @@ public final class LayoutIO {
         atomicWrite(currentPath(), bytes);
     }
 
-    private static Layout read(Path path) throws IOException {
-        return parse(decode(readBytes(path)));
+    private Layout read(Path path) throws IOException {
+        Layout layout = parse(decode(readBytes(path)));
+        require(layout.phase == phase, "Layout phase does not match " + path.getFileName());
+        return layout;
     }
 
     private static String decode(byte[] bytes) throws IOException {
@@ -138,7 +153,7 @@ public final class LayoutIO {
     }
 
     private void atomicWrite(Path target, byte[] bytes) throws IOException {
-        Path temporary = Files.createTempFile(directory, "layout-", ".tmp");
+        Path temporary = Files.createTempFile(directory, stem + "-", ".tmp");
         try {
             try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE)) {
                 ByteBuffer buffer = ByteBuffer.wrap(bytes);
@@ -187,6 +202,17 @@ public final class LayoutIO {
                 throw new IllegalArgumentException("Layout requires version and elements");
             }
             requireNumber(object, "version", true);
+            int sourceVersion = object.get("version").getAsInt();
+            if (sourceVersion == 1) {
+                require(!object.has("phase"), "Legacy version 1 layouts must omit phase");
+                // Migration is in memory only. Loading never rewrites the user's original bytes.
+                object.addProperty("version", Layout.CURRENT_VERSION);
+                object.addProperty("phase", Phase.TITLE.name());
+            } else {
+                require(sourceVersion == Layout.CURRENT_VERSION, "Unsupported layout version: " + sourceVersion);
+                require(object.has("phase"), "Version 2 layouts require an explicit phase");
+                requireString(object, "phase");
+            }
             requireString(object, "name");
             JsonElement elements = object.get("elements");
             if (!elements.isJsonArray()) throw new IllegalArgumentException("elements must be an array");
@@ -279,10 +305,13 @@ public final class LayoutIO {
     public static void validate(Layout layout) {
         require(layout != null, "Layout is missing");
         require(layout.version == Layout.CURRENT_VERSION, "Unsupported layout version: " + layout.version);
+        require(layout.phase != null, "Unknown or missing layout phase");
         require(layout.name != null && !layout.name.isBlank() && layout.name.length() <= 96, "Invalid layout name");
         require(layout.elements != null && layout.elements.size() <= MAX_ELEMENTS, "Too many or missing elements");
         Set<String> ids = new HashSet<>();
         Set<String> visibleActions = new HashSet<>();
+        boolean visibleProgress = false;
+        boolean visibleStatus = false;
         for (Element element : layout.elements) {
             require(element != null, "Null element");
             require(element.id != null && element.id.matches("[A-Za-z0-9_-]{1,64}"), "Invalid element ID");
@@ -290,25 +319,35 @@ public final class LayoutIO {
             require(element.kind != null && element.anchor != null, "Unknown kind or anchor for " + element.id);
             require(finiteRange(element.x, -8192, 8192) && finiteRange(element.y, -8192, 8192),
                     "Invalid position for " + element.id);
-            boolean iconButton = element.kind == Kind.BUTTON && element.asset != null && !element.asset.isEmpty()
-                    && "".equals(element.text);
-            require(finiteRange(element.width, element.kind == Kind.BUTTON ? (iconButton ? 12 : 32) : 4, 4096)
-                            && finiteRange(element.height, element.kind == Kind.BUTTON ? 12 : 4, 4096),
+            require(finiteRange(element.width, LayoutGeometry.minimumWidth(element), 4096)
+                            && finiteRange(element.height, LayoutGeometry.minimumHeight(element), 4096),
                     "Invalid size for " + element.id);
             require(finiteRange(element.rotation, -36000, 36000), "Invalid rotation for " + element.id);
             require(element.text != null && element.text.length() <= 512 && !hasUnsafeControl(element.text),
                     "Invalid text for " + element.id);
             require(validAsset(element.asset) && validAsset(element.hoverAsset), "Unsafe asset path for " + element.id);
             require(element.action != null && element.action.length() <= 2048, "Invalid action for " + element.id);
-            require(!element.background || element.kind != Kind.BUTTON, "A button cannot be a background");
+            require(!element.background || !element.kind.isProtected(), "Controls and loading indicators cannot be backgrounds");
             if (element.kind == Kind.IMAGE) require(!element.asset.isEmpty(), "Image has no asset: " + element.id);
             if (element.kind == Kind.BUTTON) {
+                require(layout.phase == Phase.TITLE, "Loading layouts cannot contain buttons or actions");
                 require(ACTIONS.contains(element.action) || validUrlAction(element.action), "Unsupported button action: " + element.action);
                 if (element.visible) visibleActions.add(element.action);
             } else require(element.action.isEmpty(), "Only buttons can have actions: " + element.id);
+            if (element.kind.isIndicator()) {
+                require(layout.phase == Phase.RESOURCE_LOAD, "Loading indicators require the RESOURCE_LOAD phase");
+                require(element.asset.isEmpty() && element.hoverAsset.isEmpty(), "Loading indicators cannot use image assets");
+                require(element.text.isEmpty(), "Loading indicator text comes from actual runtime state");
+                if (element.visible && element.kind == Kind.PROGRESS) visibleProgress = true;
+                if (element.visible && element.kind == Kind.STATUS) visibleStatus = true;
+            }
         }
-        require(visibleActions.containsAll(REQUIRED_ACTIONS),
-                "Keep Singleplayer, Multiplayer, Options and Quit visible and functional");
+        if (layout.phase == Phase.TITLE) {
+            require(visibleActions.containsAll(REQUIRED_ACTIONS),
+                    "Keep Singleplayer, Multiplayer, Options and Quit visible and functional");
+        } else {
+            require(visibleProgress && visibleStatus, "Keep actual loading progress and status visible");
+        }
     }
 
     public static boolean validAsset(String asset) {
