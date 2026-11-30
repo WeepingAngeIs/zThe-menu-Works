@@ -1,6 +1,17 @@
 # Screenshot evidence
 
-## Existing verified batch
+## Loading beta: 68 original captures
+
+The new substantive loading feature passed [run 46521765260](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/46521765260)
+at commit `d284b05f921eb4fa8ceab33c4354d469e8e44cca`. Its one named artifact is
+[menu-works-evidence-46521765260-d284b05f921eb4fa8ceab33c4354d469e8e44cca](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/46521765260/artifacts/15428182492).
+It includes **68 original PNGs**, nine passing client scenarios and 46 passing headless tests.
+The bootstrap capture shows unchanged stock FML; the later loading captures show actual
+resource progress. Headless tests have no screenshots. See [the complete verified loading
+report](VERIFIED_LOADING_BETA.md) for the exact JAR/hash, capture paths, observations and limits.
+The artifact's `INDEX.md` and `INDEX.json` inventory every original image.
+
+## Earlier title beta: 17 original captures
 
 These are original framebuffer captures from an actual Minecraft 1.21.1 / NeoForge 21.1.249 development client under GitHub-hosted Ubuntu, Xvfb and Mesa. The title uses the clearly labelled demonstration layout and the project's original orbit GIF. This is not a capture of Anya's installed pack or the unavailable Miku overlay.
 
@@ -55,7 +66,7 @@ For future implementation or verification on this project:
 
 1. Continue using the existing free hosted workflow and isolated branch. Do not build or launch Minecraft locally, install into live/TEST, use a paid runner, merge the default branch or publish a release.
 2. Capture actual in-game framebuffer screenshots for important visual scenarios exercised by that run, especially changed title/editor behavior, display/GUI-scale changes, recovery/fallback, and saved-layout reload. Wait for overlays/fades to settle. Preserve the original captures without compositing, cropping, enhancement or annotation.
-3. Keep originals, logs/results, JAR checksums and scenario provenance together in **one named evidence artifact for the batch**. The existing workflow already uploads `build/client-smoke/` and the test reports together as `menu-works-test-<commit>`.
+3. Keep originals, logs/results, JAR checksums and scenario provenance together in **one named evidence artifact for the batch**. The current workflow stages allowlisted original PNGs, JSON/JUnit reports and the JAR as `menu-works-evidence-<run-id>-<commit>`, with a full provenance index. Raw profiles/logs and imported assets are excluded.
 4. Identify each scenario, the tested commit or exact JAR SHA-256, and its actual GitHub Actions run in the delivery. Update this index or provide an equivalent index for the new batch.
 5. For headless-only checks, provide logs/results and explicitly state that no screenshot exists. A screenshot from another visual run must carry that run's identity and limited scope; never present it as evidence that the headless assertion ran visually.
 6. Reuse unchanged completed evidence. Do not rerun jobs just to repeat existing screenshots. If an important visual state was not captured, say so and add the capture when the next substantive hosted verification is needed.

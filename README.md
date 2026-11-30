@@ -144,4 +144,4 @@ The authored test plan covers geometry, persistence, malformed assets, keyboard/
 
 See [Test plan and reporting boundaries](docs/TEST_PLAN.md). Full Unyielding-pack integration, the missing actual Miku animation, Windows-specific behavior, and music interaction with the separate presets mod require evidence beyond the standalone hosted client.
 
-See [Screenshot evidence](docs/SCREENSHOT_EVIDENCE.md) for the 17 original in-game captures from the verified batch, their scenarios and exact run, and the standing screenshot requirements for future verification. Headless unit checks are documented separately with their logs/results and have no screenshots.
+See [Verified loading beta](docs/VERIFIED_LOADING_BETA.md) for the exact 0.2.0-beta.1 JAR, successful run, 46 passing headless checks, nine passing client scenarios and 68 original captures. [Screenshot evidence](docs/SCREENSHOT_EVIDENCE.md) also preserves the earlier 17-capture title batch and the standing requirements for future verification. Headless checks have results but no screenshots.
