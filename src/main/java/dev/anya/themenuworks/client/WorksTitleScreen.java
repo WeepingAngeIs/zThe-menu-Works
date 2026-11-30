@@ -5,6 +5,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
@@ -84,6 +85,7 @@ public final class WorksTitleScreen extends Screen {
             if (element.text.isBlank()) setTooltip(Tooltip.create(getMessage()));
         }
         @Override public void onPress() { actions.invoke(element.action, WorksTitleScreen.this); }
+        @Override protected void updateWidgetNarration(NarrationElementOutput output) { defaultButtonNarrationText(output); }
         @Override protected boolean clicked(double x, double y) { return active && visible && resolved.contains(x, y); }
         @Override public boolean isMouseOver(double x, double y) { return visible && resolved.contains(x, y); }
         @Override protected void renderWidget(GuiGraphics g, int x, int y, float delta) {

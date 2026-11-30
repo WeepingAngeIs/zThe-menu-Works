@@ -103,6 +103,7 @@ public final class ClientRuntime {
 
     private void loadAssets(Layout next) {
         if (pending != null) pending.close();
+        if (textures != null) {textures.close();textures=null;}
         pending = new AssetBatch(loader, next);
         failed = false;
     }
@@ -123,13 +124,18 @@ public final class ClientRuntime {
             openEditor(); event.setCanceled(true);
         }
     }
-    public void openEditor() { Minecraft.getInstance().setScreen(new EditorScreen(this, layout.copy())); }
+    public void openEditor() {
+        if (pending != null) {pending.close();pending=null;}
+        if (textures != null) {textures.close();textures=null;}
+        Minecraft.getInstance().setScreen(new EditorScreen(this, layout.copy()));
+    }
     public void showVanilla() {
         enabled = false;
         Minecraft.getInstance().setScreen(new VanillaFallbackScreen());
     }
     public void returnToTitle() {
-        Minecraft.getInstance().setScreen(enabled && ready() ? new WorksTitleScreen(this) : new VanillaFallbackScreen());
+        if (enabled && !failed && textures==null && pending==null) loadAssets(layout);
+        Minecraft.getInstance().setScreen(enabled && !failed ? (ready()?new WorksTitleScreen(this):new TitleScreen()) : new VanillaFallbackScreen());
     }
 
     CompletableFuture<Void> save(Layout candidate) {

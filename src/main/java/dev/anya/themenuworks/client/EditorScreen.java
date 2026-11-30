@@ -33,7 +33,7 @@ public final class EditorScreen extends Screen {
     private double canvasScale = 1, canvasX, canvasY;
     private double startMouseX, startMouseY, startRotation;
     private Resolved dragResolved;
-    private boolean dragging;
+    private boolean dragging, gestureRecorded;
 
     EditorScreen(ClientRuntime runtime, Layout layout) {
         super(Component.literal("Menu Works layout editor"));
@@ -182,16 +182,21 @@ public final class EditorScreen extends Screen {
             double[] p=handlePoint(i); if (Math.hypot(mx-p[0],my-p[1]) < 7) { dragHandle=i; break; }
         }
         if (dragHandle < 0) {
+            String previousSelection=selected;
             selected = null;
             for (int i=draft.elements.size()-1;i>=0;i--) {
                 Element e=draft.elements.get(i); Resolved r=positions.get(e.id);
                 if (r!=null && r.contains(x,y) && !e.background) { selected=e.id; break; }
             }
+            if(selected==null && previousSelection!=null) {
+                Element previous=draft.element(previousSelection);Resolved previousBounds=positions.get(previousSelection);
+                if(previous!=null && previous.background && !previous.locked && previousBounds!=null && previousBounds.contains(x,y))selected=previousSelection;
+            }
             if (selected == null) { rebuildWidgets(); return true; }
         }
         Element e=current();
         if (e!=null && !e.locked) {
-            record(); dragging=true; dragResolved=positions.get(e.id);
+            dragging=true;gestureRecorded=false; dragResolved=positions.get(e.id);
             startMouseX=x; startMouseY=y; startRotation=e.rotation;
         }
         rebuildWidgets(); clearFocus();
@@ -200,13 +205,21 @@ public final class EditorScreen extends Screen {
     @Override public boolean mouseDragged(double mx,double my,int button,double dx,double dy) {
         if (!dragging || current()==null || busy || preview) return super.mouseDragged(mx,my,button,dx,dy);
         Element e=current(); double x=logicalX(mx),y=logicalY(my);
+        if(!gestureRecorded){if(Math.hypot(x-startMouseX,y-startMouseY)<.01)return true;record();gestureRecorded=true;}
         if (dragHandle>=0) {
             double a=Math.toRadians(-dragResolved.rotation());
             double rx=(x-dragResolved.centerX())*Math.cos(a)-(y-dragResolved.centerY())*Math.sin(a);
             double ry=(x-dragResolved.centerX())*Math.sin(a)+(y-dragResolved.centerY())*Math.cos(a);
-            double nw=Math.max(12,2*Math.abs(rx)), nh=Math.max(12,2*Math.abs(ry));
+            int signX=dragHandle==0||dragHandle==3?-1:1,signY=dragHandle<2?-1:1;
+            double fixedX=-signX*dragResolved.width()/2,fixedY=-signY*dragResolved.height()/2;
+            double nw=Math.max(4,signX*(rx-fixedX)), nh=Math.max(4,signY*(ry-fixedY));
             if(e.keepAspect && !hasAltDown()) { double f=Math.max(nw/dragResolved.width(),nh/dragResolved.height()); nw=dragResolved.width()*f;nh=dragResolved.height()*f; }
+            if(hasAltDown()) e.keepAspect=false;
             LayoutGeometry.resizeTo(e,nw,nh,width,height);
+            double cx=fixedX+signX*nw/2,cy=fixedY+signY*nh/2,positive=Math.toRadians(dragResolved.rotation());
+            double centerX=dragResolved.centerX()+cx*Math.cos(positive)-cy*Math.sin(positive);
+            double centerY=dragResolved.centerY()+cx*Math.sin(positive)+cy*Math.cos(positive);
+            LayoutGeometry.moveTo(e,LayoutGeometry.resolve(e,width,height),centerX,centerY,width,height);
         } else if(tool==Tool.ROTATE) {
             double a0=Math.atan2(startMouseY-dragResolved.centerY(),startMouseX-dragResolved.centerX());
             double a1=Math.atan2(y-dragResolved.centerY(),x-dragResolved.centerX());
@@ -250,6 +263,7 @@ public final class EditorScreen extends Screen {
         return super.keyPressed(key,scan,mods);
     }
     private void cycleSelection() {
+        if(draft.elements.isEmpty()) {selected=null;return;}
         int i=0;for(;i<draft.elements.size();i++)if(draft.elements.get(i).id.equals(selected))break;
         selected=draft.elements.get((i+1)%draft.elements.size()).id;rebuildWidgets();clearFocus();
     }
@@ -322,8 +336,9 @@ public final class EditorScreen extends Screen {
     }
 
     private final class ChoiceScreen extends Screen {
-        final List<String> choices;final Consumer<Integer> choose;int offset;
-        ChoiceScreen(String name,List<String> choices,Consumer<Integer> choose){super(Component.literal(name));this.choices=choices;this.choose=choose;}
+        final List<String> choices;final Consumer<Integer> choose;final Screen back;int offset;
+        ChoiceScreen(String name,List<String> choices,Consumer<Integer> choose){this(name,choices,choose,EditorScreen.this);}
+        ChoiceScreen(String name,List<String> choices,Consumer<Integer> choose,Screen back){super(Component.literal(name));this.choices=choices;this.choose=choose;this.back=back;}
         @Override protected void init(){
             int rows=Math.max(1,(height-80)/23),w=Math.min(260,width-24);
             for(int i=offset;i<Math.min(choices.size(),offset+rows);i++){final int index=i;addRenderableWidget(Button.builder(Component.literal(choices.get(i)),b->choose.accept(index)).bounds((width-w)/2,32+(i-offset)*23,w,20).build());}
@@ -333,13 +348,13 @@ public final class EditorScreen extends Screen {
         }
         @Override public void render(GuiGraphics g,int x,int y,float d){SceneRenderer.backdrop(g,width,height);g.drawCenteredString(font,title,width/2,12,0xFFEAE4FF);super.render(g,x,y,d);}
         @Override public void renderBackground(GuiGraphics g,int x,int y,float d){}
-        @Override public void onClose(){minecraft.setScreen(EditorScreen.this);}
+        @Override public void onClose(){minecraft.setScreen(back);}
     }
     private final class AnchorScreen extends Screen {
         AnchorScreen(){super(Component.literal("Anchor to the window"));}
         @Override protected void init(){
             Anchor[] anchors=Anchor.values();int bw=Math.min(87,(width-24)/3),start=width/2-bw*3/2;
-            for(int i=0;i<anchors.length;i++){Anchor anchor=anchors[i];addRenderableWidget(Button.builder(Component.literal(anchor.name().toLowerCase(Locale.ROOT).replace('_',' ')),b->{record();LayoutGeometry.reanchor(current(),anchor,EditorScreen.this.width,EditorScreen.this.height);minecraft.setScreen(EditorScreen.this);}).bounds(start+i%3*bw,45+i/3*25,bw-3,22).build());}
+            for(int i=0;i<anchors.length;i++){Anchor anchor=anchors[i];addRenderableWidget(Button.builder(Component.literal(anchor.name().toLowerCase(Locale.ROOT).replace('_',' ')),b->{record();LayoutGeometry.reanchor(current(),anchor,width,height);minecraft.setScreen(EditorScreen.this);}).bounds(start+i%3*bw,45+i/3*25,bw-3,22).build());}
             addRenderableWidget(Button.builder(Component.literal("Back"),b->onClose()).bounds(width/2-35,height-30,70,20).build());
         }
         @Override public void render(GuiGraphics g,int x,int y,float d){SceneRenderer.backdrop(g,width,height);g.drawCenteredString(font,title,width/2,14,0xFFE7DDFF);g.drawCenteredString(font,"Changing anchor keeps this position",width/2,29,0xFFBBC8E2);super.render(g,x,y,d);}
@@ -347,18 +362,19 @@ public final class EditorScreen extends Screen {
         @Override public void onClose(){minecraft.setScreen(EditorScreen.this);}
     }
     private final class DetailsScreen extends Screen {
-        final String id;EditBox label,path,action;String error="";
+        final String id;EditBox label,path,action;String error="";int browseGeneration;
         DetailsScreen(String id){super(Component.literal("Element details"));this.id=id;}
         @Override protected void init(){
             Element e=draft.element(id);int w=Math.min(280,width-24),x=(width-w)/2;
-            label=new EditBox(font,x,43,w,20,Component.literal("Text"));label.setMaxLength(256);label.setValue(e.text);addRenderableWidget(label);
-            path=new EditBox(font,x,83,w-66,20,Component.literal("Asset relative path"));path.setMaxLength(512);path.setValue(e.asset);addRenderableWidget(path);
+            String keepLabel=label==null?e.text:label.getValue(),keepPath=path==null?e.asset:path.getValue(),keepAction=action==null?e.action:action.getValue();
+            label=new EditBox(font,x,43,w,20,Component.literal("Text"));label.setMaxLength(256);label.setValue(keepLabel);addRenderableWidget(label);
+            path=new EditBox(font,x,83,w-66,20,Component.literal("Asset relative path"));path.setMaxLength(512);path.setValue(keepPath);addRenderableWidget(path);
             addRenderableWidget(Button.builder(Component.literal("Browse"),b->browseAssets()).bounds(x+w-62,83,62,20).build());
-            action=new EditBox(font,x,123,w-66,20,Component.literal("Button action"));action.setMaxLength(2048);action.setValue(e.action);addRenderableWidget(action);action.active=e.kind==Kind.BUTTON;
+            action=new EditBox(font,x,123,w-66,20,Component.literal("Button action"));action.setMaxLength(2048);action.setValue(keepAction);addRenderableWidget(action);action.active=e.kind==Kind.BUTTON;
             Button actionChoice=addRenderableWidget(Button.builder(Component.literal("Choose"),b->{
                 List<String> actions=List.of("singleplayer","multiplayer","realms","mods","options","quit","language","accessibility");
                 String keptLabel=label.getValue(),keptPath=path.getValue();
-                minecraft.setScreen(new ChoiceScreen("Button action",actions,i->{minecraft.setScreen(this);action.setValue(actions.get(i));label.setValue(keptLabel);path.setValue(keptPath);}));
+                minecraft.setScreen(new ChoiceScreen("Button action",actions,i->{minecraft.setScreen(this);action.setValue(actions.get(i));label.setValue(keptLabel);path.setValue(keptPath);},this));
             }).bounds(x+w-62,123,62,20).build());actionChoice.active=e.kind==Kind.BUTTON;
             addRenderableWidget(Button.builder(Component.literal("Apply"),b->{
                 Layout proposed=draft.copy();Element edited=proposed.element(id);edited.text=label.getValue();edited.asset=path.getValue().trim();edited.action=action.getValue().trim();
@@ -368,16 +384,19 @@ public final class EditorScreen extends Screen {
             setInitialFocus(label);
         }
         private void browseAssets(){
+            if(busy)return;
             busy=true;
+            int generation=++browseGeneration;
             runtime.background(()->{
                 try{Files.createDirectories(runtime.assetsRoot);try(var paths=Files.walk(runtime.assetsRoot,3)){
                     return paths.filter(p->Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS)).limit(96).map(p->runtime.assetsRoot.relativize(p).toString().replace('\\','/')).filter(p->p.toLowerCase(Locale.ROOT).matches(".*\\.(png|jpe?g|gif)$")).sorted().toList();
                 }}catch(Exception ex){throw new CompletionException(ex);}
             }).whenComplete((paths,ex)->minecraft.execute(()->{
-                busy=false;if(ex!=null){error=rootMessage(ex);return;}
+                busy=false;if(minecraft.screen!=this || generation!=browseGeneration)return;
+                if(ex!=null){error=rootMessage(ex);return;}
                 if(paths.isEmpty()){error="Put PNG/GIF/JPEG files in config/themenuworks/assets";return;}
                 String keptLabel=label.getValue(),keptAction=action.getValue();
-                minecraft.setScreen(new ChoiceScreen("Local images",paths,i->{minecraft.setScreen(this);path.setValue(paths.get(i));label.setValue(keptLabel);action.setValue(keptAction);}));
+                minecraft.setScreen(new ChoiceScreen("Local images",paths,i->{minecraft.setScreen(this);path.setValue(paths.get(i));label.setValue(keptLabel);action.setValue(keptAction);},this));
             }));
         }
         @Override public void render(GuiGraphics g,int x,int y,float d){
@@ -387,7 +406,7 @@ public final class EditorScreen extends Screen {
             g.drawString(font,font.plainSubstrByWidth(error,width-24),12,153,0xFFFFB6BD,false);super.render(g,x,y,d);
         }
         @Override public void renderBackground(GuiGraphics g,int x,int y,float d){}
-        @Override public void onClose(){minecraft.setScreen(EditorScreen.this);}
+        @Override public void onClose(){browseGeneration++;busy=false;minecraft.setScreen(EditorScreen.this);}
     }
     private final class HelpScreen extends Screen {
         HelpScreen(){super(Component.literal("Editor controls"));}
