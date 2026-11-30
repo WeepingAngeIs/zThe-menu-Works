@@ -30,3 +30,7 @@ tick. Heap usage and maximum texture-step duration are observations, not control
 
 Not covered by this harness: the user's current Miku file, exact installed pack, Realms login,
 world/server entry, actual browser launches, cross-JVM persistence, or a full FancyMenu replacement.
+
+## Fresh-process persistence and rendering checks
+
+The `normal` scenario records at least two actually uploaded animation frame indices and checks recovery/editor controls through every tested viewport. It writes a canonical saved-layout SHA-256 and its process ID. The following `restart` scenario preserves that saved configuration, starts a new JVM, requires a different process ID, verifies the prior normal scenario passed, and checks both the loaded runtime layout and independent disk reload against that hash. It captures the restarted title before invoking native Quit. These checks remain subject to the exact hosted run result.

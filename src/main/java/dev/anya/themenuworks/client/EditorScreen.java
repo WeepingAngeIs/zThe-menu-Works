@@ -45,6 +45,7 @@ public final class EditorScreen extends Screen {
     String selectedId() { return selected; }
     Map<String, Resolved> positions() { return positions; }
     boolean preview() { return preview; }
+    boolean assetsReady() { return pending==null && textures!=null && textures.ready(); }
     double[] screenPoint(double x, double y) { return new double[]{canvasX + x * canvasScale, canvasY + y * canvasScale}; }
     private double logicalX(double x) { return (x - canvasX) / canvasScale; }
     private double logicalY(double y) { return (y - canvasY) / canvasScale; }

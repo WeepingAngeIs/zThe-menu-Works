@@ -79,7 +79,7 @@ public final class WorksTitleScreen extends Screen {
         final Resolved resolved;
         ElementButton(Element element, Resolved r) {
             super((int) r.bounds().x(), (int) r.bounds().y(), Math.max(1, (int) Math.ceil(r.bounds().width())),
-                    Math.max(1, (int) Math.ceil(r.bounds().height())), Component.literal(element.text.isBlank() && element.action.startsWith("url:") ? "Discord / external link" : element.text));
+                    Math.max(1, (int) Math.ceil(r.bounds().height())), Component.literal(element.text.isBlank() && element.action.startsWith("url:") ? (element.action.startsWith("url:https://discord.com/")?"Discord":"Open link") : element.text));
             this.element = element; this.resolved = r;
             active = actions.enabled(element.action);
             if (element.text.isBlank()) setTooltip(Tooltip.create(getMessage()));

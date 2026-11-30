@@ -30,8 +30,11 @@ The compact layer controls let you change order, lock a background, duplicate a 
 | Click / drag | Select / move an element |
 | Corner handle | Resize the selection |
 | R / Rotate | Rotate tool |
+| Arrow keys in Rotate | Rotate one degree; Shift uses fifteen degrees |
 | Arrow keys | Nudge the selection |
 | Shift + arrow | Nudge by ten reference units |
+| Alt + arrow in Move | Resize the selection |
+| Ctrl + Tab | Select the next layer |
 | Ctrl + Z | Undo |
 | Ctrl + Y | Redo |
 | Nine-point anchor control | Pin relative to a corner, edge, or center |
@@ -61,7 +64,7 @@ config/themenuworks/assets/
 
 An element references a path relative to that folder, for example `my-background.png` or `overlays/my-animation.gif`. Do not enter an absolute path, web URL, or a path containing `..`. The built-in demonstration animation uses the special reference `builtin:orbit.gif`.
 
-Normal and hover images can be set separately for a button. Use original artwork or assets you have permission to use. Referencing your local files does not package them into the mod or upload them anywhere.
+Normal images are editable in Details. The JSON also supports a separate `hoverAsset` for buttons, and the Unyielding import supplies both. Use original artwork or assets you have permission to use. Referencing your local files does not package them into the mod or upload them anywhere.
 
 Large animations can be expensive after decoding even when their compressed file looks small. The loader applies these bounds:
 

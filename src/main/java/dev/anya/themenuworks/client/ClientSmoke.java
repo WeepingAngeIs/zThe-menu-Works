@@ -1,6 +1,7 @@
 package dev.anya.themenuworks.client;
 
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParser;
 import com.mojang.blaze3d.platform.NativeImage;
 import dev.anya.themenuworks.layout.Anchor;
 import dev.anya.themenuworks.layout.Element;
@@ -32,15 +33,19 @@ import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Iterator;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
@@ -77,7 +82,7 @@ public final class ClientSmoke {
         MATRIX_REQUEST, MATRIX_SETTLE, FULLSCREEN_ENTER, FULLSCREEN_WAIT,
         FULLSCREEN_EXIT, FULLSCREEN_RETURN, EDITOR_OPEN, EDITOR_SELECT, EDITOR_MOVE,
         EDITOR_ROTATE, EDITOR_RESIZE, EDITOR_UNDO, EDITOR_PREVIEW, EDITOR_SAVE,
-        PERSISTENCE, ERROR_WAIT, ERROR_OPTIONS, ERROR_RETURN, FINISH, DONE
+        PERSISTENCE, RESTART_WAIT, ERROR_WAIT, ERROR_OPTIONS, ERROR_RETURN, FINISH, DONE
     }
 
     private static final class Harness {
@@ -90,15 +95,18 @@ public final class ClientSmoke {
         private final List<Map<String, Object>> checks = new ArrayList<>();
         private final List<Map<String, Object>> matrix = new ArrayList<>();
         private final List<String> screenshots = new ArrayList<>();
+        private final Set<Integer> uploadedAnimationFrames = new TreeSet<>();
         private final int[][] windows = {{1280, 720}, {1024, 768}, {1600, 900}, {1280, 1024}};
         private Phase phase;
         private long ticks, phaseTick, firstReadyTick = -1, firstReadyMillis = -1, peakHeapBytes, peakDecodedBytes, maxTextureStepNanos;
+        private long peakNativePixelBytes;
         private long slowWorkerTicks;
         private int matrixIndex;
         private boolean vanillaObserved, visibleVanillaObserved, customObserved;
         private Element originalFixture, movedFixture, rotatedFixture, beforeResize;
         private Layout expectedSaved;
         private CompletableFuture<LayoutIO.LoadResult> reloaded;
+        private CompletableFuture<RestartEvidence> restartEvidence;
         private String fixtureId;
 
         Harness(ClientRuntime runtime) {
@@ -111,17 +119,21 @@ public final class ClientSmoke {
             report.put("checks", checks);
             report.put("viewportMatrix", matrix);
             report.put("screenshots", screenshots);
+            report.put("processId", ProcessHandle.current().pid());
             report.put("limitations", List.of("Original Miku GIF and current installed pack are not this fixture.",
                     "Realms service login, actual world creation/join, external URL opening, and full-pack compatibility are not exercised.",
-                    "Heap and texture-step observations are not a controlled performance benchmark.",
-                    "Persistence uses an independent disk reload after UI Save; this harness does not restart the JVM."));
-            phase = scenario.equals("normal") ? Phase.WAIT_TITLE : Phase.ERROR_WAIT;
+                    "Heap and texture-step observations are not a controlled performance benchmark."));
+            report.put("persistenceScope", scenario.equals("restart")
+                    ? "A new client JVM verifies the layout saved by the previous normal scenario."
+                    : "Normal checks UI Save and independent disk reload; the separate restart scenario proves cross-JVM persistence.");
+            phase = scenario.equals("normal") ? Phase.WAIT_TITLE
+                    : scenario.equals("restart") ? Phase.RESTART_WAIT : Phase.ERROR_WAIT;
         }
 
         void tick() {
             if (phase == Phase.DONE) return;
             try {
-                require(Set.of("normal", "missing", "corrupt", "slow", "bad-layout").contains(scenario), "Unknown smoke scenario");
+                require(Set.of("normal", "restart", "missing", "corrupt", "slow", "bad-layout").contains(scenario), "Unknown smoke scenario");
                 ticks++;
                 sample();
                 if (System.nanoTime() - started > TimeUnit.SECONDS.toNanos(90)) {
@@ -155,6 +167,7 @@ public final class ClientSmoke {
                     case EDITOR_PREVIEW -> editorPreview();
                     case EDITOR_SAVE -> editorSave();
                     case PERSISTENCE -> persistence();
+                    case RESTART_WAIT -> restartWait();
                     case ERROR_WAIT -> errorWait();
                     case ERROR_OPTIONS -> errorOptions();
                     case ERROR_RETURN -> errorReturn();
@@ -172,7 +185,10 @@ public final class ClientSmoke {
             SceneTextures textures = runtime.textures();
             if (textures != null) {
                 peakDecodedBytes = Math.max(peakDecodedBytes, textures.decodedBytes());
+                peakNativePixelBytes = Math.max(peakNativePixelBytes, textures.nativePixelBytes());
                 maxTextureStepNanos = Math.max(maxTextureStepNanos, textures.maxStepNanos());
+                int uploaded = textures.uploadedFrame("builtin:orbit.gif");
+                if (uploaded >= 0) uploadedAnimationFrames.add(uploaded);
             }
         }
 
@@ -340,8 +356,42 @@ public final class ClientSmoke {
             row.put("bottomDesignMargin", bottom / scale);
             row.put("aspect", resolved.width() / resolved.height());
             row.put("bounds", resolved.bounds());
+            row.put("chrome", verifyChrome(title));
             row.put("status", "PASS");
             return row;
+        }
+
+        private Map<String, String> verifyChrome(WorksTitleScreen title) {
+            Map<String, String> result = new LinkedHashMap<>();
+            assertChrome(title, "Edit");
+            assertChrome(title, "Vanilla");
+            result.put("Edit", "PASS");
+            result.put("Vanilla", "PASS");
+            MenuActions source = new MenuActions(mc, title.width, title.height);
+            for (String[] optional : new String[][]{{"language", "Language"}, {"accessibility", "Access"}}) {
+                if (source.enabled(optional[0])) {
+                    assertChrome(title, optional[1]);
+                    result.put(optional[1], "PASS");
+                } else result.put(optional[1], "NOT_AVAILABLE_FROM_NATIVE_ACTIONS");
+            }
+            return result;
+        }
+
+        private static void assertChrome(WorksTitleScreen title, String label) {
+            AbstractWidget target = null;
+            for (var child : title.children()) if (child instanceof AbstractWidget widget
+                    && widget.getMessage().getString().equals(label)) { target = widget; break; }
+            require(target != null && target.visible && target.active, "Title chrome is missing or disabled: " + label);
+            require(target.getX() >= 0 && target.getY() >= 0
+                            && target.getX() + target.getWidth() <= title.width
+                            && target.getY() + target.getHeight() <= title.height,
+                    "Title chrome clipped at this viewport: " + label);
+            double x = target.getX() + target.getWidth() / 2.0;
+            double y = target.getY() + target.getHeight() / 2.0;
+            require(target.isMouseOver(x, y), "Title chrome's own hit target failed: " + label);
+            Object first = null;
+            for (var child : title.children()) if (child.isMouseOver(x, y)) { first = child; break; }
+            require(first == target, "Another child intercepts the title chrome hit target: " + label);
         }
 
         private void editorOpen() {
@@ -447,6 +497,7 @@ public final class ClientSmoke {
         private void editorSave() {
             if (!settled(3)) return;
             EditorScreen editor = editor();
+            if (!editor.assetsReady()) return;
             expectedSaved = editor.draft().copy();
             clickLabel(editor, "Save");
             enter(Phase.PERSISTENCE);
@@ -465,9 +516,52 @@ public final class ClientSmoke {
             require(LayoutIO.toJson(runtime.layout()).equals(LayoutIO.toJson(expectedSaved)), "Runtime did not apply saved editor layout");
             verifyFixture("edited-title");
             check("editor-persistence", "PASS", "UI Save applied the draft and an independent filesystem reload returned identical layout JSON");
+            Files.createDirectories(output);
+            String savedHash = sha256(LayoutIO.toJson(expectedSaved));
+            Files.writeString(output.resolve("expected-layout.sha256"), savedHash + "\n", StandardCharsets.US_ASCII);
+            report.put("savedCanonicalLayoutSha256", savedHash);
             screenshot("edited-title");
             enter(Phase.FINISH);
         }
+
+        private void restartWait() throws IOException {
+            require(!runtime.hasFailed(), "Restarted client failed to load the saved layout: " + runtime.status());
+            if (mc.getOverlay() != null || !(mc.screen instanceof WorksTitleScreen title)) return;
+            if (firstReadyMillis < 0) {
+                firstReadyMillis = elapsedMillis();
+                firstReadyTick = ticks;
+                fixtureId = title.layout.elements.stream().filter(e -> e.kind == Kind.IMAGE
+                                && e.anchor == Anchor.BOTTOM_RIGHT && e.asset.equals("builtin:orbit.gif"))
+                        .map(e -> e.id).findFirst().orElseThrow(() -> new IllegalStateException("Saved animated fixture missing after restart"));
+                Path normalOutput = output.getParent().resolve("normal");
+                restartEvidence = runtime.background(() -> {
+                    try {
+                        String expectedHash = Files.readString(normalOutput.resolve("expected-layout.sha256"), StandardCharsets.US_ASCII).trim();
+                        var previous = JsonParser.parseString(Files.readString(normalOutput.resolve("result.json"), StandardCharsets.UTF_8)).getAsJsonObject();
+                        require(previous.get("status").getAsString().equals("PASS"), "Prior normal scenario did not pass");
+                        return new RestartEvidence(expectedHash, previous.get("processId").getAsLong(), runtime.io.load());
+                    } catch (IOException failure) { throw new java.util.concurrent.CompletionException(failure); }
+                });
+            }
+            if (ticks - firstReadyTick < 4 || !restartEvidence.isDone()) return;
+            RestartEvidence evidence = restartEvidence.join();
+            require(evidence.expectedHash.matches("[0-9a-f]{64}"), "Prior saved-layout SHA-256 is malformed");
+            require(evidence.previousProcessId != ProcessHandle.current().pid(), "Restart reused the previous client process");
+            require(evidence.loaded.valid() && !evidence.loaded.recovered(), "Restart did not load the current saved layout directly");
+            String diskHash = sha256(LayoutIO.toJson(evidence.loaded.layout()));
+            String runtimeHash = sha256(LayoutIO.toJson(runtime.layout()));
+            require(evidence.expectedHash.equals(diskHash) && diskHash.equals(runtimeHash), "Layout changed across the independent JVM restart");
+            verifyFixture("restarted-title");
+            report.put("previousProcessId", evidence.previousProcessId);
+            report.put("expectedCanonicalLayoutSha256", evidence.expectedHash);
+            report.put("actualCanonicalLayoutSha256", runtimeHash);
+            check("restart-cold-start", "PASS", "A separate client JVM reached the custom title using the saved layout");
+            check("restart-persistence", "PASS", "Saved canonical SHA-256 matches both disk reload and runtime layout in a different JVM process");
+            screenshot("restarted-saved-title");
+            enter(Phase.FINISH);
+        }
+
+        private record RestartEvidence(String expectedHash, long previousProcessId, LayoutIO.LoadResult loaded) { }
 
         private void errorWait() throws IOException {
             require(!customObserved, "Failure scenario briefly replaced vanilla with a custom screen");
@@ -507,8 +601,12 @@ public final class ClientSmoke {
             if (!settled(4)) return;
             if (scenario.equals("normal")) {
                 require(matrix.size() == 18, "Viewport matrix is incomplete");
+                require(uploadedAnimationFrames.size() >= 2, "Animated fixture never advanced between actual uploaded GPU frame indices");
+                check("animated-upload", "PASS", "Observed distinct uploaded frame indices: " + uploadedAnimationFrames);
+                check("title-chrome", "PASS", "Edit and Vanilla remained visible, inside bounds and reachable at every viewport; available native Language/Access controls were checked too");
                 clickTitle("quit");
-            } else clickNative("menu.quit");
+            } else if (scenario.equals("restart")) clickTitle("quit");
+            else clickNative("menu.quit");
             check("quit-action", "PASS", "Actual native Quit callback invoked after the acceptance sequence");
             report.put("status", "PASS");
             writeReport();
@@ -543,7 +641,9 @@ public final class ClientSmoke {
             report.put("customScreenObserved", customObserved);
             report.put("peakObservedJavaHeapBytes", peakHeapBytes);
             report.put("peakObservedDecodedFrameBytes", peakDecodedBytes);
+            report.put("peakObservedNativeTexturePixelBytes", peakNativePixelBytes);
             report.put("maxObservedTextureStepNanos", maxTextureStepNanos);
+            report.put("distinctUploadedAnimationFrames", uploadedAnimationFrames);
             report.put("slowReaderCompleted", slowEndedNanos != 0);
             report.put("runtimeStatus", runtime.status());
             String json = new GsonBuilder().setPrettyPrinting().create().toJson(report) + "\n";
@@ -633,6 +733,11 @@ public final class ClientSmoke {
     }
     private static void require(boolean condition, String explanation) {
         if (!condition) throw new IllegalStateException(explanation);
+    }
+
+    private static String sha256(String value) {
+        try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8))); }
+        catch (NoSuchAlgorithmException impossible) { throw new IllegalStateException("SHA-256 unavailable", impossible); }
     }
 
     /** Solely the marker fixture is accepted; ordinary PNG decoding is untouched. */

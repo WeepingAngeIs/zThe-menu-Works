@@ -23,6 +23,8 @@ final class SceneTextures implements AutoCloseable {
     boolean ready() { return !closed && textures.values().stream().allMatch(t -> t.location != null); }
     long decodedBytes() { return textures.values().stream().mapToLong(t -> t.asset.residentBytes()).sum(); }
     long maxStepNanos() { return maxStepNanos; }
+    int uploadedFrame(String ref) { Texture t=textures.get(ref);return t==null?-1:t.frame; }
+    long nativePixelBytes() { return textures.values().stream().filter(t->t.pixels!=null).mapToLong(t->4L*t.asset.width()*t.asset.height()).sum(); }
 
     void prepareStep() {
         long start = System.nanoTime();

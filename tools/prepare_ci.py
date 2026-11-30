@@ -8,20 +8,22 @@ import sys
 if os.environ.get("GITHUB_ACTIONS") != "true":
     raise SystemExit("This fixture setup is restricted to GitHub Actions.")
 scenario = sys.argv[1]
-if scenario not in {"normal", "missing", "corrupt", "slow", "bad-layout"}:
+if scenario not in {"normal", "restart", "missing", "corrupt", "slow", "bad-layout"}:
     raise SystemExit("Unknown scenario")
 root = Path("run-ci")
 config = root / "config" / "themenuworks"
-if config.exists():
+if scenario != "restart" and config.exists():
     shutil.rmtree(config)
 assets = config / "assets"
-assets.mkdir(parents=True)
+assets.mkdir(parents=True, exist_ok=True)
 (root / "options.txt").write_text("\n".join([
     "onboardAccessibility:false", "guiScale:2", "fullscreen:false", "enableVsync:false",
     "maxFps:60", "pauseOnLostFocus:false", "tutorialStep:none", "narrator:0",
     "soundCategory_master:0.0", "skipMultiplayerWarning:false", "",
 ]), encoding="utf-8")
-if scenario == "normal":
+if scenario in {"normal", "restart"}:
+    if scenario == "restart" and not (config / "layout.json").is_file():
+        raise SystemExit("Normal scenario did not leave its saved layout")
     raise SystemExit(0)
 if scenario == "bad-layout":
     (config / "layout.json").write_text('{"version":1,"elements":[', encoding="utf-8")

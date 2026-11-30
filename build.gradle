@@ -22,6 +22,7 @@ neoForge {
 dependencies {
     testImplementation platform('org.junit:junit-bom:5.11.4')
     testImplementation 'org.junit.jupiter:junit-jupiter'
+    testImplementation 'com.google.code.gson:gson:2.10.1'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 test { useJUnitPlatform(); testLogging { events 'passed', 'skipped', 'failed' } }
@@ -29,6 +30,8 @@ tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 processResources { inputs.property('version', version); filesMatching('META-INF/neoforge.mods.toml') { expand(version: version) } }
 jar {
     exclude 'dev/anya/themenuworks/client/ClientSmoke*.class'
+    from('LICENSE')
+    from('docs/ASSET_LICENSES.md') { into 'META-INF' }
     manifest { attributes('Implementation-Version': project.version, 'Implementation-Title': 'The Menu Works Mod') }
 }
 tasks.register('apiSignatures') {
