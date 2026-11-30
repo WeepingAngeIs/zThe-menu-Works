@@ -21,8 +21,8 @@ final class MenuActions {
                 case "menu.online" -> "realms";
                 case "menu.options" -> "options";
                 case "menu.quit" -> "quit";
-                case "narrator.button.language" -> "language";
-                case "narrator.button.accessibility" -> "accessibility";
+                case "options.language", "narrator.button.language" -> "language";
+                case "options.accessibility", "narrator.button.accessibility" -> "accessibility";
                 default -> "";
             };
             if (!action.isBlank()) buttons.put(action, button);

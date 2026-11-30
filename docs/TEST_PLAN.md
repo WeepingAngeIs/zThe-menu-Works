@@ -121,7 +121,7 @@ Exercise the visible editor controls in the running client, not solely their hel
 | Save and reopen | Same layout and transforms reload; backup contains prior valid bytes |
 | Invalid save | Useful error; prior valid layout remains intact |
 
-If the local file chooser cannot be automated reliably on the hosted desktop, report it as manual-only/unverified rather than claiming mouse/keyboard completeness.
+If the in-game local-file list cannot be automated reliably on the hosted desktop, report it as manual-only/unverified rather than claiming mouse/keyboard completeness.
 
 ## Resource and latency checks
 
@@ -142,7 +142,7 @@ Before a future full-pack claim, verify a disposable copy of the actual pack—w
 - Resource-pack reload while an animation is active.
 - The current Miku animation and intended fullscreen margins.
 - Real user image importer behavior with authorized local assets.
-- Windows fullscreen, high-DPI scaling, native file dialog, and target GPU behavior.
+- Windows fullscreen, high-DPI scaling, the in-game asset browser, and target GPU behavior.
 - User locale, narration, and keyboard-only editor operation.
 
 These are not established by this standalone hosted run. The mod is a title-screen editor with guarded import, not a verified complete FancyMenu replacement.

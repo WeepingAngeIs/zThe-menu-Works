@@ -33,7 +33,7 @@ public final class ClientRuntime {
     private AssetBatch pending;
     private SceneTextures textures;
     private Layout layout = Layout.demo();
-    private boolean started, enabled, failed, shutdown;
+    private boolean started, enabled, failed, shutdown, editorRequested;
     private long preparationStart;
     private String status = "Preparing menu; vanilla remains available";
     private java.lang.reflect.Method smokeTick;
@@ -73,7 +73,8 @@ public final class ClientRuntime {
         if (!started) start();
         try {
             if (loading != null && loading.isDone()) {
-                var result = loading.join(); loading = null;
+                var completed = loading; loading = null;
+                var result = completed.join();
                 layout = result.layout(); status = result.message();
                 if (!result.valid()) fail(status, null);
                 else loadAssets(layout);
@@ -88,13 +89,17 @@ public final class ClientRuntime {
                 if (!textures.ready()) {
                     if (System.nanoTime() - preparationStart > 8_000_000_000L) throw new IllegalStateException("Texture preparation deadline exceeded");
                     textures.prepareStep();
-                } else textures.animate();
+                } else if (mc.screen instanceof WorksTitleScreen && mc.getOverlay() == null) textures.animate();
             }
             if (mc.getOverlay() == null && mc.screen instanceof TitleScreen
                     && !(mc.screen instanceof VanillaFallbackScreen) && enabled && ready()) {
                 mc.setScreen(new WorksTitleScreen(this));
             }
         } catch (RuntimeException error) { fail("Could not load menu assets. Vanilla is available; F8 opens the editor.", error); }
+        if (editorRequested && loading == null) {
+            editorRequested = false;
+            if (mc.screen instanceof TitleScreen || mc.screen instanceof WorksTitleScreen) openEditor();
+        }
         if (smokeTick != null) {
             try { smokeTick.invoke(null, this); }
             catch (ReflectiveOperationException e) { LOG.error("CI driver failed", e); smokeTick = null; }
@@ -125,6 +130,12 @@ public final class ClientRuntime {
         }
     }
     public void openEditor() {
+        if (!started) start();
+        if (loading != null) {
+            editorRequested = true;
+            status = "Reading the saved layout; the editor will open shortly";
+            return;
+        }
         if (pending != null) {pending.close();pending=null;}
         if (textures != null) {textures.close();textures=null;}
         Minecraft.getInstance().setScreen(new EditorScreen(this, layout.copy()));

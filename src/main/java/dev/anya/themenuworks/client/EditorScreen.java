@@ -97,12 +97,13 @@ public final class EditorScreen extends Screen {
         try {
             g.pose().translate(canvasX, canvasY, 0); g.pose().scale((float) canvasScale, (float) canvasScale, 1);
             SceneRenderer.backdrop(g, width, height);
+            SceneRenderer.backgrounds(g, draft, positions, textures);
             if (!preview && snap) {
                 double step = 20 * LayoutGeometry.scale(width, height);
                 for (double x = step; x < width; x += step) g.vLine((int)x, 0, height, 0x144DDDDD);
                 for (double y = step; y < height; y += step) g.hLine(0, width, (int)y, 0x144DDDDD);
             }
-            SceneRenderer.decorations(g, draft, positions, textures);
+            SceneRenderer.foregrounds(g, draft, positions, textures);
             for (Element e : draft.elements) if (e.kind == Kind.BUTTON) SceneRenderer.draw(g, e, positions.get(e.id), textures, false, true);
         } finally { g.pose().popPose(); }
         if (preview) {
@@ -256,7 +257,10 @@ public final class EditorScreen extends Screen {
             if(key==GLFW.GLFW_KEY_LEFT||key==GLFW.GLFW_KEY_RIGHT||key==GLFW.GLFW_KEY_UP||key==GLFW.GLFW_KEY_DOWN) {
                 record();int sign=(key==GLFW.GLFW_KEY_LEFT||key==GLFW.GLFW_KEY_UP)?-1:1;
                 if(tool==Tool.ROTATE)current().rotation=(current().rotation+sign*((mods&GLFW.GLFW_MOD_SHIFT)!=0?15:1)+360)%360;
-                else if((mods&GLFW.GLFW_MOD_ALT)!=0){double factor=Math.max(.1,(current().width+sign*step)/current().width);current().width*=factor;current().height*=factor;}
+                else if((mods&GLFW.GLFW_MOD_ALT)!=0){
+                    Element e=current();double factor=Math.max(.1,(e.width+sign*step)/e.width),scale=LayoutGeometry.scale(width,height);
+                    LayoutGeometry.resizeTo(e,e.width*factor*scale,e.height*factor*scale,width,height);
+                }
                 else {current().x+=key==GLFW.GLFW_KEY_LEFT?-step:key==GLFW.GLFW_KEY_RIGHT?step:0;
                     current().y+=key==GLFW.GLFW_KEY_UP?-step:key==GLFW.GLFW_KEY_DOWN?step:0;}return true;
             }
@@ -265,7 +269,7 @@ public final class EditorScreen extends Screen {
     }
     private void cycleSelection() {
         if(draft.elements.isEmpty()) {selected=null;return;}
-        int i=0;for(;i<draft.elements.size();i++)if(draft.elements.get(i).id.equals(selected))break;
+        int i=-1;for(int j=0;j<draft.elements.size();j++)if(draft.elements.get(j).id.equals(selected)){i=j;break;}
         selected=draft.elements.get((i+1)%draft.elements.size()).id;rebuildWidgets();clearFocus();
     }
     private void togglePreview() { preview=!preview;rebuildWidgets(); }

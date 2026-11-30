@@ -13,7 +13,15 @@ final class SceneRenderer {
     }
 
     static void decorations(GuiGraphics g, Layout layout, Map<String, Resolved> positions, SceneTextures textures) {
+        backgrounds(g, layout, positions, textures);
+        foregrounds(g, layout, positions, textures);
+    }
+
+    static void backgrounds(GuiGraphics g, Layout layout, Map<String, Resolved> positions, SceneTextures textures) {
         for (Element e : layout.elements) if (e.background && e.kind != Kind.BUTTON) draw(g, e, positions.get(e.id), textures, false, true);
+    }
+
+    static void foregrounds(GuiGraphics g, Layout layout, Map<String, Resolved> positions, SceneTextures textures) {
         for (Element e : layout.elements) if (!e.background && e.kind != Kind.BUTTON) draw(g, e, positions.get(e.id), textures, false, true);
     }
 

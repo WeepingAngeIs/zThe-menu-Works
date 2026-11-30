@@ -17,6 +17,8 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.network.chat.contents.TranslatableContents;
+import net.neoforged.neoforge.client.event.ScreenEvent;
+import net.neoforged.neoforge.common.NeoForge;
 import org.lwjgl.glfw.GLFW;
 
 import javax.imageio.ImageReadParam;
@@ -78,9 +80,9 @@ public final class ClientSmoke {
     }
 
     private enum Phase {
-        WAIT_TITLE, SINGLEPLAYER, MULTIPLAYER, MODS, OPTIONS, URL_CONFIRMATION,
+        WAIT_TITLE, SINGLEPLAYER, MULTIPLAYER, MODS, OPTIONS, LANGUAGE, ACCESSIBILITY, URL_CONFIRMATION,
         MATRIX_REQUEST, MATRIX_SETTLE, FULLSCREEN_ENTER, FULLSCREEN_WAIT,
-        FULLSCREEN_EXIT, FULLSCREEN_RETURN, EDITOR_OPEN, EDITOR_SELECT, EDITOR_MOVE,
+        FULLSCREEN_EXIT, FULLSCREEN_RETURN, EDITOR_OPEN, EDITOR_FROM_VANILLA, EDITOR_SELECT, EDITOR_MOVE,
         EDITOR_ROTATE, EDITOR_RESIZE, EDITOR_UNDO, EDITOR_PREVIEW, EDITOR_SAVE,
         PERSISTENCE, RESTART_WAIT, ERROR_WAIT, ERROR_OPTIONS, ERROR_RETURN, FINISH, DONE
     }
@@ -100,6 +102,7 @@ public final class ClientSmoke {
         private Phase phase;
         private long ticks, phaseTick, firstReadyTick = -1, firstReadyMillis = -1, peakHeapBytes, peakDecodedBytes, maxTextureStepNanos;
         private long peakNativePixelBytes;
+        private long failureTitleTick = -1;
         private long slowWorkerTicks;
         private int matrixIndex;
         private boolean vanillaObserved, visibleVanillaObserved, customObserved;
@@ -150,7 +153,9 @@ public final class ClientSmoke {
                     case SINGLEPLAYER -> nativeDestination("singleplayer", Set.of("SelectWorldScreen", "CreateWorldScreen"), Phase.MULTIPLAYER);
                     case MULTIPLAYER -> multiplayer();
                     case MODS -> nativeDestination("mods", Set.of("ModListScreen"), Phase.OPTIONS);
-                    case OPTIONS -> nativeDestination("options", Set.of("OptionsScreen"), Phase.URL_CONFIRMATION);
+                    case OPTIONS -> nativeDestination("options", Set.of("OptionsScreen"), Phase.LANGUAGE);
+                    case LANGUAGE -> nativeDestination("language", Set.of("LanguageSelectScreen"), Phase.ACCESSIBILITY);
+                    case ACCESSIBILITY -> nativeDestination("accessibility", Set.of("AccessibilityOptionsScreen"), Phase.URL_CONFIRMATION);
                     case URL_CONFIRMATION -> urlConfirmation();
                     case MATRIX_REQUEST -> requestMatrix();
                     case MATRIX_SETTLE -> settleMatrix();
@@ -159,6 +164,7 @@ public final class ClientSmoke {
                     case FULLSCREEN_EXIT -> fullscreenExit();
                     case FULLSCREEN_RETURN -> fullscreenReturn();
                     case EDITOR_OPEN -> editorOpen();
+                    case EDITOR_FROM_VANILLA -> editorFromVanilla();
                     case EDITOR_SELECT -> editorSelect();
                     case EDITOR_MOVE -> editorMove();
                     case EDITOR_ROTATE -> editorRotate();
@@ -182,9 +188,9 @@ public final class ClientSmoke {
         private void sample() {
             Runtime vm = Runtime.getRuntime();
             peakHeapBytes = Math.max(peakHeapBytes, vm.totalMemory() - vm.freeMemory());
+            peakDecodedBytes = Math.max(peakDecodedBytes, runtime.loader.retainedBytes());
             SceneTextures textures = runtime.textures();
             if (textures != null) {
-                peakDecodedBytes = Math.max(peakDecodedBytes, textures.decodedBytes());
                 peakNativePixelBytes = Math.max(peakNativePixelBytes, textures.nativePixelBytes());
                 maxTextureStepNanos = Math.max(maxTextureStepNanos, textures.maxStepNanos());
                 int uploaded = textures.uploadedFrame("builtin:orbit.gif");
@@ -228,7 +234,21 @@ public final class ClientSmoke {
             if (next == Phase.MULTIPLAYER) {
                 enter(next);
             } else if (next == Phase.OPTIONS) {
-                clickTitle("options");
+                WorksTitleScreen title = title();
+                WorksTitleScreen.ElementButton target = titleButton("options");
+                title.setFocused(null);
+                for (int i = 0; title.getFocused() != target && i < title.children().size() + 2; i++) {
+                    pressKey(title, GLFW.GLFW_KEY_TAB, 0);
+                }
+                require(title.getFocused() == target, "Tab could not reach Options");
+                require(pressKey(title, GLFW.GLFW_KEY_SPACE, 0), "Space did not activate the focused Options button");
+                check("title-space-keyboard", "PASS", "Tab reached Options and Space invoked its native callback");
+                enter(next);
+            } else if (next == Phase.LANGUAGE) {
+                clickLabel(title(), "Language");
+                enter(next);
+            } else if (next == Phase.ACCESSIBILITY) {
+                clickLabel(title(), "Access");
                 enter(next);
             } else enter(next);
         }
@@ -328,6 +348,9 @@ public final class ClientSmoke {
 
         private Map<String, Object> verifyFixture(String mode) {
             WorksTitleScreen title = title();
+            require(title.width == mc.getWindow().getGuiScaledWidth()
+                            && title.height == mc.getWindow().getGuiScaledHeight(),
+                    "Title viewport did not update to the window's actual GUI dimensions");
             Element element = title.layout.element(fixtureId);
             require(element != null, "Fixture disappeared");
             Resolved resolved = title.positions.get(fixtureId);
@@ -365,15 +388,12 @@ public final class ClientSmoke {
             Map<String, String> result = new LinkedHashMap<>();
             assertChrome(title, "Edit");
             assertChrome(title, "Vanilla");
+            assertChrome(title, "Language");
+            assertChrome(title, "Access");
             result.put("Edit", "PASS");
             result.put("Vanilla", "PASS");
-            MenuActions source = new MenuActions(mc, title.width, title.height);
-            for (String[] optional : new String[][]{{"language", "Language"}, {"accessibility", "Access"}}) {
-                if (source.enabled(optional[0])) {
-                    assertChrome(title, optional[1]);
-                    result.put(optional[1], "PASS");
-                } else result.put(optional[1], "NOT_AVAILABLE_FROM_NATIVE_ACTIONS");
-            }
+            result.put("Language", "PASS");
+            result.put("Access", "PASS");
             return result;
         }
 
@@ -396,8 +416,18 @@ public final class ClientSmoke {
 
         private void editorOpen() {
             if (!settled(3)) return;
-            title().keyPressed(GLFW.GLFW_KEY_F8, 0, 0);
-            require(mc.screen instanceof EditorScreen, "F8 did not open the editor");
+            require(pressKey(title(), GLFW.GLFW_KEY_F6, 0), "F6 was not handled");
+            require(mc.screen instanceof VanillaFallbackScreen, "F6 did not open the vanilla recovery title");
+            check("vanilla-recovery-key", "PASS", "F6 used the real key-event path and opened vanilla");
+            enter(Phase.EDITOR_FROM_VANILLA);
+        }
+
+        private void editorFromVanilla() {
+            if (!settled(4)) return;
+            require(mc.screen instanceof VanillaFallbackScreen, "Vanilla recovery title did not remain in place");
+            require(pressKey(mc.screen, GLFW.GLFW_KEY_F8, 0), "Registered F8 key event was not handled");
+            require(mc.screen instanceof EditorScreen, "Registered F8 handler did not open the editor from vanilla");
+            check("vanilla-editor-key", "PASS", "F8 through the registered NeoForge key event opened the editor from vanilla");
             enter(Phase.EDITOR_SELECT);
         }
 
@@ -413,6 +443,16 @@ public final class ClientSmoke {
             close(editor.draft().element(fixtureId).x, originalX - 1, 0.0001, "Arrow-key nudge failed");
             editor.keyPressed(GLFW.GLFW_KEY_Z, 0, GLFW.GLFW_MOD_CONTROL);
             close(editor.draft().element(fixtureId).x, originalX, 0.0001, "Keyboard undo did not restore the nudge");
+            Element beforeKeyboardResize = editor.draft().element(fixtureId).copy();
+            editor.keyPressed(GLFW.GLFW_KEY_RIGHT, 0, GLFW.GLFW_MOD_ALT); require(editor.draft().element(fixtureId).width > beforeKeyboardResize.width, "Alt+Right did not resize");
+            editor.keyPressed(GLFW.GLFW_KEY_Z, 0, GLFW.GLFW_MOD_CONTROL); sameTransform(beforeKeyboardResize, editor.draft().element(fixtureId), "Undo failed after keyboard resize");
+            int shrinks = (int) Math.ceil((beforeKeyboardResize.width - 4) / 10) + 1;
+            for (int i = 0; i < shrinks; i++) editor.keyPressed(GLFW.GLFW_KEY_LEFT, 0, GLFW.GLFW_MOD_ALT | GLFW.GLFW_MOD_SHIFT);
+            LayoutIO.validate(editor.draft());
+            require(editor.draft().element(fixtureId).width >= 4 && editor.draft().element(fixtureId).height >= 4, "Keyboard resize passed the valid minimum");
+            for (int i = 0; i < shrinks; i++) editor.keyPressed(GLFW.GLFW_KEY_Z, 0, GLFW.GLFW_MOD_CONTROL);
+            sameTransform(beforeKeyboardResize, editor.draft().element(fixtureId), "Undo failed after minimum-size clamp");
+            check("editor-keyboard-resize", "PASS", "Alt+arrow resize, minimum-size clamp, validation and undo passed through actual key handlers");
             check("editor-keyboard", "PASS", "F8 opened editor; arrow nudge and Ctrl+Z changed/restored placement");
             enter(Phase.EDITOR_MOVE);
         }
@@ -565,8 +605,14 @@ public final class ClientSmoke {
 
         private void errorWait() throws IOException {
             require(!customObserved, "Failure scenario briefly replaced vanilla with a custom screen");
-            if (!runtime.hasFailed() || mc.getOverlay() != null || !(mc.screen instanceof TitleScreen)) return;
-            if (!settled(12)) return;
+            if (!runtime.hasFailed() || mc.getOverlay() != null || !(mc.screen instanceof TitleScreen)) {
+                failureTitleTick = -1;
+                return;
+            }
+            if (failureTitleTick < 0) failureTitleTick = ticks;
+            // Vanilla initially fades its logo and buttons in after the loading overlay disappears.
+            // Wait for actual rendered controls, not merely a non-null screen object.
+            if (ticks - failureTitleTick < 40) return;
             Button singleplayer = nativeButton("menu.singleplayer");
             require(singleplayer.active && singleplayer.visible, "Fallback Singleplayer is unavailable");
             require(nativeButton("menu.options").active && nativeButton("menu.quit").active, "Fallback controls are unusable");
@@ -603,7 +649,7 @@ public final class ClientSmoke {
                 require(matrix.size() == 18, "Viewport matrix is incomplete");
                 require(uploadedAnimationFrames.size() >= 2, "Animated fixture never advanced between actual uploaded GPU frame indices");
                 check("animated-upload", "PASS", "Observed distinct uploaded frame indices: " + uploadedAnimationFrames);
-                check("title-chrome", "PASS", "Edit and Vanilla remained visible, inside bounds and reachable at every viewport; available native Language/Access controls were checked too");
+                check("title-chrome", "PASS", "Edit, Vanilla, Language and Access remained visible, inside bounds and reachable at every viewport");
                 clickTitle("quit");
             } else if (scenario.equals("restart")) clickTitle("quit");
             else clickNative("menu.quit");
@@ -641,7 +687,9 @@ public final class ClientSmoke {
             report.put("customScreenObserved", customObserved);
             report.put("peakObservedJavaHeapBytes", peakHeapBytes);
             report.put("peakObservedDecodedFrameBytes", peakDecodedBytes);
+            report.put("decodedFrameMetricScope", "Shared AssetLoader retained-frame ownership across title and editor; excludes decode scratch and GPU copies");
             report.put("peakObservedNativeTexturePixelBytes", peakNativePixelBytes);
+            report.put("nativePixelMetricScope", "Observed title SceneTextures native pixels; editor-native and graphics-driver allocations are not included");
             report.put("maxObservedTextureStepNanos", maxTextureStepNanos);
             report.put("distinctUploadedAnimationFrames", uploadedAnimationFrames);
             report.put("slowReaderCompleted", slowEndedNanos != 0);
@@ -706,6 +754,14 @@ public final class ClientSmoke {
         private static void click(Screen screen, double[] point) {
             require(screen.mouseClicked(point[0], point[1], 0), "Mouse click was not handled");
             screen.mouseReleased(point[0], point[1], 0);
+        }
+        private static boolean pressKey(Screen screen, int key, int modifiers) {
+            ScreenEvent.KeyPressed.Pre before = new ScreenEvent.KeyPressed.Pre(screen, key, 0, modifiers);
+            NeoForge.EVENT_BUS.post(before);
+            if (before.isCanceled() || screen.keyPressed(key, 0, modifiers)) return true;
+            ScreenEvent.KeyPressed.Post after = new ScreenEvent.KeyPressed.Post(screen, key, 0, modifiers);
+            NeoForge.EVENT_BUS.post(after);
+            return after.isCanceled();
         }
         private static void drag(EditorScreen editor, double[] start, double[] end) {
             require(editor.mouseClicked(start[0], start[1], 0), "Drag start was not handled");
