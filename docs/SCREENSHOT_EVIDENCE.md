@@ -1,5 +1,28 @@
 # Screenshot evidence
 
+## Bootstrap beta: 137 original captures
+
+The same-JAR early provider and preserved later behavior passed
+[run 46610192794](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/46610192794)
+at tested commit `d68c9ba8bea14d8fb6ac6107ca5d7f9349dd6f3c`. One named artifact,
+[menu-works-evidence-46610192794-d68c9ba8bea14d8fb6ac6107ca5d7f9349dd6f3c](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/46610192794/artifacts/15467454615),
+contains **137 unchanged original PNGs**, the exact 0.3.0-beta.1 product JAR, all scenario
+reports, labelled production log extracts, package verification and headless reports.
+Every one of its 206 indexed file sizes/hashes was checked after download.
+
+The six **packaged production** cases establish actual selected-provider cold boots,
+pre-handoff custom rendering or intentional native fallback, editor persistence, subsequent
+resource loading/reload and title recovery. The nine separately labelled **development-client**
+cases preserve the title/editor/display and failure matrix. All 52 JUnit checks passed;
+they are headless and **have no screenshots**. Stock FML captures remain explicitly labelled
+controls and are never used as proof of the custom provider.
+
+The [complete verified bootstrap report](VERIFIED_BOOTSTRAP_BETA.md) records the exact
+JAR/hash, original capture paths, pixel gates, provider identity, performance observations
+and untested limits. `INDEX.md` / `INDEX.json` inventory every image in the final artifact.
+Earlier batches below retain their own run and scope; they are not relabelled as evidence
+for the new provider.
+
 ## Loading beta: 68 original captures
 
 The new substantive loading feature passed [run 46521765260](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/46521765260)

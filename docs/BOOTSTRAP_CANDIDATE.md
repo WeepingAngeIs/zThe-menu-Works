@@ -1,8 +1,10 @@
 # Early bootstrap candidate: one installable JAR
 
 The 0.3.0 candidate targets Minecraft 1.21.1, NeoForge 21.1.249, FML 4.0.44 and Java 21.
-This document describes authored implementation and acceptance gates. It does not
-claim a passing run; use the exact delivered run, artifact and verification report.
+This document describes the implementation and acceptance gates. The exact packaged
+candidate passed [run 46610192794](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/46610192794);
+use the [verified bootstrap report](VERIFIED_BOOTSTRAP_BETA.md) for its JAR/hash,
+actual-provider cold-boot evidence, original captures and remaining limits.
 The earlier [0.2.0 result](VERIFIED_LOADING_BETA.md) remains its own historical result.
 
 ## Why the packaging changed

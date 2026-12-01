@@ -2,7 +2,7 @@
 
 A compact visual editor for the **title, resource-loading screen and early bootstrap layout** in **Minecraft 1.21.1 / NeoForge 21.1.249 / Java 21**. This is the same standalone mod and installable JAR, with mod ID `themenuworks`. Select an element, move it directly, resize it with handles, or rotate it. Images and animations stay relative to the screen edge or center you chose.
 
-This is a **client-only beta candidate**. It edits its own local layouts/assets; it does not change servers, worlds, or gameplay. It has no music player and does not replace Cobblemon Music Presets' playback engine. Early-provider support in 0.3.0 requires its own exact packaged production evidence; the earlier passing 0.2.0 evidence does not establish that new feature.
+This is a **client-only beta candidate**. It edits its own local layouts/assets; it does not change servers, worlds, or gameplay. It has no music player and does not replace Cobblemon Music Presets' playback engine. The **0.3.0-beta.1** early provider passed actual packaged production cold boots and reloads on the pinned stack. See [the exact verified JAR, run, original captures and remaining limits](docs/VERIFIED_BOOTSTRAP_BETA.md). Current full Unyielding migration and Drippy/FancyMenu removal are not established by that standalone result.
 
 The first layout is clearly marked **Demonstration layout** and includes an original geometric orbit animation. The existing Unyielding artwork is not included in the JAR.
 
@@ -150,4 +150,4 @@ The authored test plan covers geometry, persistence, malformed assets, keyboard/
 
 See [Test plan and reporting boundaries](docs/TEST_PLAN.md). Full Unyielding-pack integration, the missing actual Miku animation, Windows-specific behavior, and music interaction with the separate presets mod require evidence beyond the standalone hosted client.
 
-See [Verified loading beta](docs/VERIFIED_LOADING_BETA.md) for the exact 0.2.0-beta.1 JAR, successful run, 46 passing headless checks, nine passing client scenarios and 68 original captures. [Screenshot evidence](docs/SCREENSHOT_EVIDENCE.md) also preserves the earlier 17-capture title batch and the standing requirements for future verification. Headless checks have results but no screenshots.
+See [Verified bootstrap beta](docs/VERIFIED_BOOTSTRAP_BETA.md) for the exact 0.3.0-beta.1 JAR, successful run, 52 passing headless checks, nine passing development-client scenarios, six passing packaged production scenarios and 137 original captures. The [0.2.0 loading report](docs/VERIFIED_LOADING_BETA.md) remains its own historical result. [Screenshot evidence](docs/SCREENSHOT_EVIDENCE.md) preserves those earlier batches and the standing requirements for future verification. Headless checks have results but no screenshots.
