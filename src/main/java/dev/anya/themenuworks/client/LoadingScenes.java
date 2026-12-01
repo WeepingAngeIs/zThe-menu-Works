@@ -10,6 +10,7 @@ import net.minecraft.server.packs.resources.ReloadInstance;
 import net.neoforged.fml.ModList;
 import org.joml.Matrix4f;
 import org.lwjgl.glfw.GLFW;
+import org.lwjgl.opengl.GL11;
 
 import java.nio.file.Files;
 import java.util.LinkedHashMap;
@@ -123,6 +124,7 @@ public final class LoadingScenes {
                     float opacity = completedAt < 0 ? 1 : (float) Math.max(0, Math.min(1,
                             2 - (System.nanoTime() - completedAt) / 1_000_000_000.0));
                     graphics.flush();
+                    clearGuiDepth();
                     Matrix4f previousModelView = new Matrix4f(RenderSystem.getModelViewMatrix());
                     RenderSystem.backupProjectionMatrix();
                     try {
@@ -153,6 +155,25 @@ public final class LoadingScenes {
         }
         graphics.flush();
         observe(current, lastProgress, drawn, done);
+    }
+
+    private static void clearGuiDepth() {
+        // Native widget glyphs can leave depths in front of our nominal GUI plane.
+        // GuiGraphics.flush and RenderType.gui restore depth testing, so disabling
+        // it around buffered drawing is insufficient. Preserve the native color
+        // frame for completion fading, clearing only its stale depth values.
+        boolean depthWrite = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
+        boolean scissor = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
+        try {
+            RenderSystem.depthMask(true);
+            // No drawing or scissor setters run in this narrow bracket; restore
+            // the actual flag before returning so the cached GUI state agrees.
+            if (scissor) GL11.glDisable(GL11.GL_SCISSOR_TEST);
+            RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+        } finally {
+            if (scissor) GL11.glEnable(GL11.GL_SCISSOR_TEST);
+            RenderSystem.depthMask(depthWrite);
+        }
     }
 
     /** Used after normal client ticks begin; loading failures never affect title state. */

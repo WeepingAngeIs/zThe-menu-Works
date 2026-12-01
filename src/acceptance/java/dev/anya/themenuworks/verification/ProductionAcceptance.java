@@ -7,6 +7,7 @@ import dev.anya.themenuworks.MenuWorks;
 import dev.anya.themenuworks.client.ClientRuntime;
 import dev.anya.themenuworks.client.EditorScreen;
 import dev.anya.themenuworks.client.LoadingScenes;
+import dev.anya.themenuworks.client.WorksTitleScreen;
 import dev.anya.themenuworks.layout.*;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
@@ -18,6 +19,7 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.loading.FMLLoader;
 import net.neoforged.fml.loading.ImmediateWindowHandler;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforgespi.earlywindow.ImmediateWindowProvider;
 import org.lwjgl.glfw.GLFW;
@@ -39,11 +41,13 @@ public final class ProductionAcceptance {
     private static final List<Map<String,Object>> CHECKS = new ArrayList<>();
     private static final Map<Long,Map<String,Object>> SESSIONS = new LinkedHashMap<>();
     private static final List<Map<String,Object>> CAPTURES = new ArrayList<>();
+    private static final List<Map<String,Object>> TITLE_VISUALS = new ArrayList<>();
+    private static final List<Map<String,Object>> LOADING_OPACITY_VISUALS = new ArrayList<>();
     private static Path output;
     private static String scenario;
     private static volatile Throwable observerFailure;
     private static volatile boolean hookInstalled;
-    private static long ticks, phaseTick, firstTickNanos, lastSession, sessionBeforeReload, saveCompleteTick, reloadCompleteTick;
+    private static long ticks, phaseTick, firstTickNanos, lastSession, sessionBeforeReload, saveCompleteTick;
     private static int stage;
     private static boolean finished;
     private static CompletableFuture<Void> reload;
@@ -55,6 +59,9 @@ public final class ProductionAcceptance {
     private static Map<String,String> otherFilesBefore;
     private static ImmediateWindowProvider initialProvider;
     private static long initializedAtTitle, earlyFramesAtTitle;
+    private static WorksTitleScreen observedTitle;
+    private static long titleFirstRenderedTick;
+    private static int consecutiveTitleFrames;
 
     public ProductionAcceptance() throws Exception {
         require("true".equals(System.getenv("GITHUB_ACTIONS")), "Production observer is hosted-only");
@@ -67,8 +74,10 @@ public final class ProductionAcceptance {
         Files.createDirectories(output);
         REPORT.put("scenario", scenario); REPORT.put("startedUtc", Instant.now().toString());
         REPORT.put("execution", "Production forgeclient; exact unchanged distributable JAR plus separate CI-only observer; no source folders");
-        REPORT.put("checks", CHECKS); REPORT.put("captures",CAPTURES);
+        REPORT.put("checks", CHECKS); REPORT.put("captures",CAPTURES); REPORT.put("titleVisuals",TITLE_VISUALS);
+        REPORT.put("loadingOpacityVisuals",LOADING_OPACITY_VISUALS);
         NeoForge.EVENT_BUS.addListener(this::tick);
+        NeoForge.EVENT_BUS.addListener(this::screenRendered);
         Thread observerInstaller=new Thread(()->{
             long deadline=System.nanoTime()+10_000_000_000L;
             while (!hookInstalled && System.nanoTime()<deadline) {
@@ -117,6 +126,31 @@ public final class ProductionAcceptance {
         } catch(Throwable error){observerFailure=error;}
     }
 
+    private void screenRendered(ScreenEvent.Render.Post event) {
+        if(finished)return;
+        Minecraft mc=Minecraft.getInstance();
+        if(mc.getOverlay()!=null||event.getScreen()!=mc.screen||!(mc.screen instanceof WorksTitleScreen title)) {
+            resetTitleRendering();return;
+        }
+        if(observedTitle!=title) {
+            observedTitle=title;titleFirstRenderedTick=ticks;consecutiveTitleFrames=0;
+        }
+        consecutiveTitleFrames++;
+    }
+
+    private static void resetTitleRendering() {
+        observedTitle=null;titleFirstRenderedTick=0;consecutiveTitleFrames=0;
+    }
+
+    private static boolean titleSettled(Minecraft mc) {
+        if(mc.getOverlay()!=null||!(mc.screen instanceof WorksTitleScreen)||observedTitle!=mc.screen) {
+            resetTitleRendering();return false;
+        }
+        // Screen replacement can happen during a tick while the framebuffer still
+        // contains the previous overlay. Require actual completed screen renders.
+        return consecutiveTitleFrames>=3&&ticks-titleFirstRenderedTick>=3;
+    }
+
     private void tick(ClientTickEvent.Post event) {
         if(finished)return;
         ticks++; if(firstTickNanos==0)firstTickNanos=System.nanoTime();
@@ -124,11 +158,12 @@ public final class ProductionAcceptance {
             require(System.nanoTime()-firstTickNanos<100_000_000_000L,"Production acceptance timed out");
             if(observerFailure!=null)throw new IllegalStateException("Loading observer failed",observerFailure);
             Minecraft mc=Minecraft.getInstance(); ClientRuntime runtime=ClientRuntime.INSTANCE;
+            if(mc.getOverlay()!=null||!(mc.screen instanceof WorksTitleScreen))resetTitleRendering();
             if(stage==0) {
-                if(mc.getOverlay()!=null||mc.screen==null||!mc.screen.getClass().getSimpleName().equals("WorksTitleScreen"))return;
-                if(ticks-phaseTick<8)return;
+                if(!titleSettled(mc)||ticks-phaseTick<8)return;
                 verifyIdentity(); verifyBootstrap(); verifyLoadingSession(1);
-                check("packaged-cold-title","Working custom title after actual provider handoff");capture("title-after-cold.png");
+                captureVisibleTitle("title-after-cold.png");
+                check("packaged-cold-title","Settled custom title after actual provider handoff, with original animation visible in framebuffer pixels");
                 if(scenario.equals("normal")) { runtime.openBootstrapEditor();enter(1); }
                 else {
                     if(scenario.equals("restart")) {
@@ -223,23 +258,24 @@ public final class ProductionAcceptance {
                 check("bootstrap-editor-save","Real shared editor selected/nudged/saved BOOTSTRAP; other phase layouts unchanged");
                 capture("bootstrap-editor-saved.png");editor.onClose();enter(4);
             } else if(stage==4) {
-                if(mc.getOverlay()!=null||!runtime.ready()||ticks-phaseTick<6)return;
+                if(!titleSettled(mc)||!runtime.ready()||ticks-phaseTick<6)return;
                 require(mc.screen.getClass().getSimpleName().equals("WorksTitleScreen"),"Title not restored before reload");
                 sessionBeforeReload=lastSession;REPORT.put("sessionBeforeReload",lastSession);reload=mc.reloadResourcePacks();enter(5);
             } else if(stage==5) {
-                if(!reload.isDone()||mc.getOverlay()!=null||ticks-phaseTick<6)return;
-                if(reloadCompleteTick==0){reloadCompleteTick=ticks;return;}
-                if(ticks-reloadCompleteTick<3)return;
+                if(!reload.isDone()||!titleSettled(mc)||ticks-phaseTick<6)return;
                 reload.join();verifyLoadingSession(lastSession);require(lastSession>sessionBeforeReload,"No distinct real reload observed");
                 require(mc.screen.getClass().getSimpleName().equals("WorksTitleScreen"),"Title missing after reload");
-                check("packaged-real-reload","Actual reload future and overlay completed, returning to the custom title");
-                capture("title-after-reload.png");press("Options");enter(6);
+                captureVisibleTitle("title-after-reload.png");
+                check("packaged-real-reload","Actual reload completed and settled custom title visibly retained the original corner animation");
+                press("Options");enter(6);
             } else if(stage==6) {
                 if(ticks-phaseTick<6)return;
                 require(mc.screen.getClass().getSimpleName().equals("OptionsScreen"),"Native Options action failed");
                 check("packaged-title-options","Native Options opened after the real reload");capture("native-options.png");runtime.returnToTitle();enter(7);
             } else if(stage==7) {
-                if(ticks-phaseTick<6||!runtime.ready()||mc.getOverlay()!=null||mc.screen==null||!mc.screen.getClass().getSimpleName().equals("WorksTitleScreen"))return;
+                if(ticks-phaseTick<6||!runtime.ready()||!titleSettled(mc))return;
+                captureVisibleTitle("title-after-options.png");
+                check("packaged-title-return","Returning from native Options restored the settled title with visible original animation");
                 verifyBootstrap(); REPORT.put("status","PASS");REPORT.put("finishedUtc",Instant.now().toString());
                 REPORT.put("loadingSessions",SESSIONS.values()); REPORT.put("clientTicks",ticks);
                 writeReport();finished=true;System.out.println("[MenuWorksAcceptance] PASS "+scenario);press("Quit Game");
@@ -330,6 +366,7 @@ public final class ProductionAcceptance {
         require(((Number)s.get("customFrames")).intValue()>0&&((Number)s.get("doneFrames")).intValue()>0,"Actual later loading did not render/complete");
         require(((Number)s.get("frames")).intValue()>=2,"Actual loading lacks multiple observations");
         if(id==1)require(((Number)s.get("preTickFrames")).intValue()>0,"Cold resource loading was not observed before client ticks");
+        else require(Boolean.TRUE.equals(s.get("opaqueReloadVerified")),"Reload lacks a verified opaque in-progress frame over the title");
         Map<?,?> diagnostics=(Map<?,?>)s.get("lastDiagnostics");
         require(!Boolean.TRUE.equals(diagnostics.get("failed"))&&!Boolean.TRUE.equals(diagnostics.get("reloadUnsuccessful")),"Resource loading ended with a failure");
     }
@@ -374,11 +411,91 @@ public final class ProductionAcceptance {
         }
         return result;
     }
+    private static void captureVisibleTitle(String name)throws Exception {
+        Minecraft mc=Minecraft.getInstance();
+        require(titleSettled(mc),"Title capture requested before completed visible renders");
+        WorksTitleScreen title=(WorksTitleScreen)mc.screen;
+        Layout scene=(Layout)field(WorksTitleScreen.class,"layout").get(title);
+        Element orbit=scene.elements.stream().filter(e->e.kind==Kind.IMAGE&&e.visible&&e.asset.equals("builtin:orbit.gif")).findFirst().orElseThrow();
+        Map<?,?> positions=(Map<?,?>)field(WorksTitleScreen.class,"positions").get(title);
+        Resolved r=(Resolved)positions.get(orbit.id);
+        require(r!=null&&r.visible(),"Original title animation is not resolved visibly");
+        require(r.bounds().x()>=0&&r.bounds().y()>=0&&r.bounds().right()<=title.width+0.01&&r.bounds().bottom()<=title.height+0.01,
+                "Original title animation resolved outside the viewport");
+        try(NativeImage pixels=Screenshot.takeScreenshot(mc.getMainRenderTarget())) {
+            // Preserve the exact inspected framebuffer even when its pixel gate fails.
+            pixels.writeToFile(output.resolve(name));
+            double sx=(double)pixels.getWidth()/title.width,sy=(double)pixels.getHeight()/title.height;
+            int left=Math.max(0,(int)Math.floor(r.bounds().x()*sx));
+            int top=Math.max(0,(int)Math.floor(r.bounds().y()*sy));
+            int right=Math.min(pixels.getWidth(),(int)Math.ceil(r.bounds().right()*sx));
+            int bottom=Math.min(pixels.getHeight(),(int)Math.ceil(r.bounds().bottom()*sy));
+            double angle=Math.toRadians(-r.rotation()),cos=Math.cos(angle),sin=Math.sin(angle);
+            int lavender=0,cyan=0,sampled=0;
+            for(int y=top;y<bottom;y++)for(int x=left;x<right;x++) {
+                double dx=(x+0.5)/sx-r.centerX(),dy=(y+0.5)/sy-r.centerY();
+                double localX=dx*cos-dy*sin,localY=dx*sin+dy*cos;
+                // Inspect the interior, excluding the placeholder outline and
+                // nearby chrome. These hues come from our original fixture palette;
+                // the dark title gradient cannot satisfy either bright-color gate.
+                if(Math.abs(localX)>r.width()*0.36||Math.abs(localY)>r.height()*0.36)continue;
+                sampled++;
+                int rgba=pixels.getPixelRGBA(x,y),red=rgba&255,green=(rgba>>>8)&255,blue=(rgba>>>16)&255;
+                if(red>=160&&red<=215&&green>=130&&green<=195&&blue>=210&&blue>red+20&&blue>green+30)lavender++;
+                if(red>=125&&red<=190&&green>=190&&blue>=200&&green>red+25&&blue>red+30)cyan++;
+            }
+            Map<String,Object> row=new LinkedHashMap<>();
+            row.put("file",name);row.put("fixtureId",orbit.id);row.put("renderedFrames",consecutiveTitleFrames);
+            row.put("settledTicks",ticks-titleFirstRenderedTick);row.put("framebufferWidth",pixels.getWidth());row.put("framebufferHeight",pixels.getHeight());
+            row.put("guiWidth",title.width);row.put("guiHeight",title.height);row.put("resolved",r);
+            row.put("pixelBounds",Map.of("left",left,"top",top,"right",right,"bottom",bottom));
+            row.put("sampledInteriorPixels",sampled);row.put("lavenderPixels",lavender);row.put("cyanPixels",cyan);
+            row.put("brightFixturePixels",lavender+cyan);row.put("minimumBrightFixturePixels",10);
+            row.put("status",lavender+cyan>=10?"PASS":"FAIL");TITLE_VISUALS.add(row);
+            require(lavender+cyan>=10,"Original corner animation is absent from the settled title framebuffer: "+name+" (bright fixture pixels="+(lavender+cyan)+")");
+        }
+    }
     private static void captureLoading(LoadingScenes service,long id,String phase,String suffix,float progress,boolean custom,boolean done)throws IOException {
-        String name=phase+"-"+suffix+".png";capture(name);
+        String name=phase+"-"+suffix+".png";
+        try(NativeImage pixels=Screenshot.takeScreenshot(Minecraft.getInstance().getMainRenderTarget())) {
+            pixels.writeToFile(output.resolve(name));
+            if(id>1&&custom&&!done&&suffix.equals("custom-settled"))verifyOpaqueReloadPixels(pixels,id,name);
+        }
         Map<String,Object> c=new LinkedHashMap<>();c.put("file",name);c.put("phase",phase);c.put("sessionId",id);
         c.put("actualProgress",progress);c.put("customRendered",custom);c.put("reloadDone",done);
         c.put("beforeFirstClientTick",ticks==0);c.put("renderedStatus",service.diagnostics().get("renderedStatus"));CAPTURES.add(c);
+    }
+    private static void verifyOpaqueReloadPixels(NativeImage pixels,long sessionId,String file) {
+        Minecraft mc=Minecraft.getInstance();
+        require(mc.screen instanceof WorksTitleScreen,"In-progress reload is not over the expected title");
+        double sx=(double)pixels.getWidth()/mc.screen.width,sy=(double)pixels.getHeight()/mc.screen.height;
+        List<Map<String,Object>> regions=new ArrayList<>();int totalBright=0;
+        for(var child:mc.screen.children())if(child instanceof AbstractButton button) {
+            String label=button.getMessage().getString();
+            if(!Set.of("Edit","Vanilla").contains(label))continue;
+            require(button.visible&&button.getY()<=24,"Expected title chrome is not in a top corner");
+            int left=Math.max(0,(int)Math.floor(button.getX()*sx)),top=Math.max(0,(int)Math.floor(button.getY()*sy));
+            int right=Math.min(pixels.getWidth(),(int)Math.ceil((button.getX()+button.getWidth())*sx));
+            int bottom=Math.min(pixels.getHeight(),(int)Math.ceil((button.getY()+button.getHeight())*sy));
+            int bright=0;
+            for(int y=top;y<bottom;y++)for(int x=left;x<right;x++) {
+                int rgba=pixels.getPixelRGBA(x,y),red=rgba&255,green=(rgba>>>8)&255,blue=(rgba>>>16)&255;
+                if(Math.max(red,Math.max(green,blue))>100)bright++;
+            }
+            Map<String,Object> region=new LinkedHashMap<>();region.put("underlyingLabel",label);
+            region.put("left",left);region.put("top",top);region.put("right",right);region.put("bottom",bottom);
+            region.put("brightForegroundPixels",bright);regions.add(region);totalBright+=bright;
+        }
+        require(regions.size()==2,"The opacity probe did not find both title corner labels");
+        // The untouched RESOURCE_LOAD demonstration has only dark background in
+        // these two corner rectangles. Sampling its third custom frame before
+        // ReloadInstance completion must not retain any underlying title chrome.
+        Map<String,Object> row=new LinkedHashMap<>();row.put("file",file);row.put("sessionId",sessionId);
+        row.put("customFrame",3);row.put("reloadDone",false);row.put("regions",regions);
+        row.put("brightForegroundPixels",totalBright);row.put("maximumBrightForegroundPixels",8);
+        row.put("status",totalBright<=8?"PASS":"FAIL");LOADING_OPACITY_VISUALS.add(row);
+        SESSIONS.get(sessionId).put("opaqueReloadVerified",totalBright<=8);
+        require(totalBright<=8,"Opaque in-progress resource loading leaked title chrome into the captured framebuffer (bright pixels="+totalBright+")");
     }
     private static byte[] classBytes(Class<?> cls)throws Exception {try(var in=cls.getResourceAsStream("/"+cls.getName().replace('.','/')+".class")){return Objects.requireNonNull(in).readAllBytes();}}
     private static Field field(Class<?> owner,String name)throws Exception{Field f=owner.getDeclaredField(name);f.setAccessible(true);return f;}

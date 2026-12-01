@@ -327,6 +327,8 @@ def stage_evidence() -> int:
             except json.JSONDecodeError:
                 report_issues.append({"file": str(result_path.relative_to(ROOT)), "issue": "Invalid production report"})
         observations = {item.get("file"): item for item in result.get("captures", [])}
+        title_observations = {item.get("file"): item for item in result.get("titleVisuals", [])}
+        opacity_observations = {item.get("file"): item for item in result.get("loadingOpacityVisuals", [])}
         for source in sorted(folder.glob("*")):
             accepted = {"production-result.json", "bootstrap.json", "bootstrap-capture.json",
                         "expected-bootstrap.sha256", "production-log-extract.txt"}
@@ -347,6 +349,7 @@ def stage_evidence() -> int:
                          "bootstrap-editor-saved.png": "saved early-bootstrap layout in shared editor",
                          "title-after-cold.png": "working title after packaged production cold boot",
                          "title-after-reload.png": "working title after actual production resource reload",
+                         "title-after-options.png": "working title after returning from native Options",
                          "native-options.png": "native Options action from packaged title"}.get(source.name, "actual production resource-loading frame")
                 image = {**record, "scenario": "production-" + scenario, "phase": phase,
                          "width": width, "height": height, "pixelsModified": False,
@@ -357,6 +360,10 @@ def stage_evidence() -> int:
                          "customProviderGate": result.get("customProviderGate")}
                 if source.name in observations:
                     image["loadingObservation"] = observations[source.name]
+                if source.name in title_observations:
+                    image["titlePixelObservation"] = title_observations[source.name]
+                if source.name in opacity_observations:
+                    image["loadingOpacityObservation"] = opacity_observations[source.name]
                 images.append(image)
             elif source.name == "production-result.json":
                 production_results.append({"scenario": scenario, "status": result.get("status", "UNKNOWN"),
