@@ -35,7 +35,8 @@ owned("run-ci/options.txt").write_text("\n".join([
     "soundCategory_master:0.0", "skipMultiplayerWarning:false", "",
 ]), encoding="utf-8")
 # This is an isolated CI directory, never an installed profile or its Drippy config.
-# Keep the earliest window stock; this single ordinary mod JAR has no early provider.
+# Development launch regression scope uses stock FML. A separate production suite
+# launches the exact packaged JAR and verifies its actual early-provider selection.
 owned("run-ci/config/fml.toml").write_text("\n".join([
     'earlyWindowControl = true', 'earlyWindowProvider = "fmlearlywindow"',
     'earlyWindowWidth = 854', 'earlyWindowHeight = 480', 'earlyWindowFBScale = 1',

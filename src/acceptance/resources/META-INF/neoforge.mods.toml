@@ -1,0 +1,14 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="All Rights Reserved"
+[[mods]]
+modId="themenuworks_acceptance"
+version="1.0.0"
+displayName="Menu Works hosted acceptance observer (not shipped)"
+description='''CI-only observer for the exact packaged Menu Works JAR. No rendering or early provider is supplied by this observer.'''
+[[dependencies.themenuworks_acceptance]]
+modId="themenuworks"
+type="required"
+versionRange="[0.3.0-beta.1]"
+ordering="AFTER"
+side="CLIENT"

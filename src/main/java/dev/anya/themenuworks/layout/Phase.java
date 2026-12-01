@@ -1,7 +1,8 @@
 package dev.anya.themenuworks.layout;
 
-/** Phases supported by this ordinary client mod. Bootstrap-provider UI is deliberately separate. */
+/** Independently saved screens; bootstrap rendering belongs to the early provider. */
 public enum Phase {
     TITLE,
-    RESOURCE_LOAD
+    RESOURCE_LOAD,
+    BOOTSTRAP
 }

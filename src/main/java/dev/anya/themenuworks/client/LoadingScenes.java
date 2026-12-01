@@ -36,8 +36,8 @@ public final class LoadingScenes {
     private float lastProgress;
     private String status = "Preparing resource loading layout";
     private String renderedStatus = "";
-    private java.lang.reflect.Method observer;
-    private boolean observerChecked;
+    private volatile java.lang.reflect.Method observer;
+    private volatile boolean observerChecked;
 
     private record Configuration(boolean enabled, LayoutIO.LoadResult result) { }
 

@@ -92,7 +92,24 @@ public final class Layout {
 
     public static Layout demo(Phase phase) {
         if (phase == null) throw new IllegalArgumentException("Layout phase is required");
-        return phase == Phase.TITLE ? demo() : resourceLoadingDemo();
+        return switch (phase) {
+            case TITLE -> demo();
+            case RESOURCE_LOAD -> resourceLoadingDemo();
+            case BOOTSTRAP -> bootstrapDemo();
+        };
+    }
+
+    /** Early startup uses the same anchored model and original art, with live provider indicators. */
+    public static Layout bootstrapDemo() {
+        Layout result = resourceLoadingDemo();
+        result.phase = Phase.BOOTSTRAP;
+        result.name = "Early bootstrap demonstration";
+        for (Element element : result.elements) {
+            element.id = "bootstrap_" + element.id.substring("loading_".length());
+        }
+        result.element("bootstrap_title").text = "MENU WORKS EARLY";
+        result.element("bootstrap_demo_label").text = "Early bootstrap demonstration";
+        return result;
     }
 
     /** A genuine loading scene binds its indicators to runtime state; no progress is persisted. */

@@ -25,6 +25,7 @@ public final class ClientRuntime {
     final Path directory = FMLPaths.CONFIGDIR.get().resolve("themenuworks");
     final Path assetsRoot = directory.resolve("assets");
     final LayoutIO io = new LayoutIO(directory);
+    final LayoutIO bootstrapIO = new LayoutIO(directory, Phase.BOOTSTRAP);
     final AssetLoader loader = new AssetLoader(assetsRoot);
     final LoadingScenes loadingScenes;
     private final ThreadPoolExecutor files = new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS,
@@ -32,19 +33,28 @@ public final class ClientRuntime {
                 Thread t = new Thread(runnable, "The Menu Works layout IO"); t.setDaemon(true); return t;
             }, new ThreadPoolExecutor.AbortPolicy());
     private CompletableFuture<LayoutIO.LoadResult> loading;
+    private CompletableFuture<LayoutIO.LoadResult> bootstrapLoading;
     private AssetBatch pending;
     private SceneTextures textures;
     private Layout layout = Layout.demo();
+    private Layout bootstrapLayout = Layout.bootstrapDemo();
     private boolean started, enabled, failed, shutdown;
     private DeferredEditor deferredEditor;
     private long preparationStart;
     private String status = "Preparing menu; vanilla remains available";
+    private String bootstrapStatus = "Reading bootstrap layout; changes apply on next launch";
     private java.lang.reflect.Method smokeTick;
 
     private record DeferredEditor(Phase phase, Screen source) { }
 
-    public ClientRuntime() { loadingScenes = new LoadingScenes(this); INSTANCE = this; }
+    public ClientRuntime() {
+        loadingScenes = new LoadingScenes(this);
+        bootstrapLoading = background(bootstrapIO::load);
+        INSTANCE = this;
+    }
     public Layout layout() { return layout; }
+    public Layout bootstrapLayout() { return bootstrapLayout; }
+    public String bootstrapStatus() { return bootstrapStatus; }
     SceneTextures textures() { return textures; }
     public String status() { return status; }
     public boolean ready() { return !failed && loading == null && pending == null && textures != null && textures.ready(); }
@@ -77,6 +87,7 @@ public final class ClientRuntime {
         Minecraft mc = Minecraft.getInstance();
         if (!started) start();
         loadingScenes.tick();
+        acceptBootstrapConfiguration();
         try {
             if (loading != null && loading.isDone()) {
                 var completed = loading; loading = null;
@@ -114,6 +125,23 @@ public final class ClientRuntime {
         if (textures != null) {textures.close();textures=null;}
         pending = new AssetBatch(loader, next);
         failed = false;
+    }
+
+    private void acceptBootstrapConfiguration() {
+        if (bootstrapLoading == null || !bootstrapLoading.isDone()) return;
+        var completed = bootstrapLoading;
+        bootstrapLoading = null;
+        try {
+            var result = completed.join();
+            bootstrapLayout = result.layout();
+            bootstrapStatus = result.message() + "; changes apply on next launch";
+            if (!result.valid()) LOG.warn("The Menu Works bootstrap editor: {}", result.message());
+        } catch (RuntimeException error) {
+            // The game only edits this document. Early rendering and its fallback belong to
+            // the provider; an editor configuration failure must not disable the title.
+            bootstrapStatus = "Could not read bootstrap layout; edit the demonstration and save for next launch";
+            LOG.warn("The Menu Works bootstrap editor: could not read the layout", error);
+        }
     }
 
     public void opening(ScreenEvent.Opening event) {
@@ -158,16 +186,42 @@ public final class ClientRuntime {
         mc.setScreen(new EditorScreen(this, loadingScenes.layout().copy()));
     }
 
+    public void openBootstrapEditor() {
+        Minecraft mc = Minecraft.getInstance();
+        deferredEditor = null;
+        if (bootstrapLoading != null) {
+            deferredEditor = new DeferredEditor(Phase.BOOTSTRAP, mc.screen);
+            return;
+        }
+        if (pending != null) {pending.close();pending=null;}
+        if (textures != null) {textures.close();textures=null;}
+        loadingScenes.prepareForEditor();
+        mc.setScreen(new EditorScreen(this, bootstrapLayout.copy()));
+    }
+
+    public void openEditor(Phase phase) {
+        if (phase == null) throw new IllegalArgumentException("Editor phase is required");
+        switch (phase) {
+            case TITLE -> openEditor();
+            case RESOURCE_LOAD -> openLoadingEditor();
+            case BOOTSTRAP -> openBootstrapEditor();
+        }
+    }
+
     private void resumeDeferredEditor(Minecraft mc) {
         DeferredEditor request = deferredEditor;
         if (request == null) return;
         // Editor phase switches may originate in their choice/confirmation screen. Preserve
         // that exact screen, and never open later over a screen the user navigated to instead.
         if (mc.screen != request.source()) { deferredEditor = null; return; }
-        if (request.phase() == Phase.TITLE ? loading != null : !loadingScenes.readyForEditor()) return;
+        boolean waiting = switch (request.phase()) {
+            case TITLE -> loading != null;
+            case RESOURCE_LOAD -> !loadingScenes.readyForEditor();
+            case BOOTSTRAP -> bootstrapLoading != null;
+        };
+        if (waiting) return;
         deferredEditor = null;
-        if (request.phase() == Phase.TITLE) openEditor();
-        else openLoadingEditor();
+        openEditor(request.phase());
     }
     public void showVanilla() {
         enabled = false;
@@ -181,11 +235,24 @@ public final class ClientRuntime {
     CompletableFuture<Void> save(Layout candidate) {
         Layout snapshot = candidate.copy();
         return background(() -> {
-            try { (snapshot.phase == Phase.TITLE ? io : loadingScenes.io).save(snapshot); return null; }
+            try {
+                LayoutIO destination = switch (snapshot.phase) {
+                    case TITLE -> io;
+                    case RESOURCE_LOAD -> loadingScenes.io;
+                    case BOOTSTRAP -> bootstrapIO;
+                };
+                destination.save(snapshot);
+                return null;
+            }
             catch (Exception e) { throw new CompletionException(e); }
         });
     }
     void applySaved(Layout saved) {
+        if (saved.phase == Phase.BOOTSTRAP) {
+            bootstrapLayout = saved.copy();
+            bootstrapStatus = "Saved bootstrap layout; applies on next launch";
+            return;
+        }
         if (saved.phase == Phase.RESOURCE_LOAD) {
             loadingScenes.applySaved(saved);
             returnToTitle();

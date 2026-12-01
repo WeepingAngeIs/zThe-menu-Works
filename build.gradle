@@ -19,7 +19,25 @@ neoForge {
     }
     mods { themenuworks { sourceSet sourceSets.main } }
 }
+sourceSets {
+    bootstrap {
+        java.srcDir 'src/bootstrap/java'
+        resources.srcDir 'src/bootstrap/resources'
+        // The pinned NeoForge classpath supplies FML 4.0.44, earlydisplay, Gson
+        // and LWJGL. None of those dependencies is copied into our distribution.
+        compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
+        runtimeClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
+    }
+    acceptance {
+        java.srcDir 'src/acceptance/java'
+        resources.srcDir 'src/acceptance/resources'
+        compileClasspath += sourceSets.bootstrap.compileClasspath + sourceSets.bootstrap.output
+        runtimeClasspath += sourceSets.main.compileClasspath + sourceSets.main.output + sourceSets.bootstrap.output
+    }
+}
 dependencies {
+    bootstrapCompileOnly('net.neoforged.fancymodloader:loader:4.0.44') { transitive = false }
+    bootstrapCompileOnly('net.neoforged.fancymodloader:earlydisplay:4.0.44') { transitive = false }
     testImplementation platform('org.junit:junit-bom:5.11.4')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testImplementation 'com.google.code.gson:gson:2.10.1'
@@ -28,12 +46,67 @@ dependencies {
 test { useJUnitPlatform(); testLogging { events 'passed', 'skipped', 'failed' } }
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 processResources { inputs.property('version', version); filesMatching('META-INF/neoforge.mods.toml') { expand(version: version) } }
+tasks.named('processAcceptanceResources') {
+    inputs.property('version', project.version)
+    filesMatching('META-INF/neoforge.mods.toml') { expand(version: project.version) }
+}
+// The ordinary game module remains the same mod ID. Its shared pure-Java model
+// and decoder live only in the parent SERVICE module, preventing split packages.
+// Retarget Java's standard jar task to a private build directory; only the outer
+// distributionJar below goes into build/libs for delivery.
 jar {
+    archiveFileName.set('game.jar')
+    destinationDirectory.set(layout.buildDirectory.dir('internal/themenuworks'))
+    exclude 'dev/anya/themenuworks/layout/**'
+    exclude 'dev/anya/themenuworks/assets/**'
+    exclude 'assets/themenuworks/demo/orbit.gif'
     exclude 'dev/anya/themenuworks/client/ClientSmoke*.class'
     exclude 'dev/anya/themenuworks/client/LoadingSmoke*.class'
     from('LICENSE')
     from('docs/ASSET_LICENSES.md') { into 'META-INF' }
-    manifest { attributes('Implementation-Version': project.version, 'Implementation-Title': 'The Menu Works Mod') }
+    manifest {
+        attributes('Implementation-Version': project.version,
+                'Implementation-Title': 'The Menu Works client module',
+                'FMLModType': 'MOD')
+    }
+}
+tasks.register('distributionJar', Jar) {
+    group = 'build'
+    description = 'Builds the one installable Menu Works JAR, including its embedded ordinary client module.'
+    dependsOn tasks.named('jar'), tasks.named('bootstrapClasses')
+    archiveBaseName.set(base.archivesName)
+    archiveVersion.set(project.version.toString())
+    archiveClassifier.set('')
+    destinationDirectory.set(layout.buildDirectory.dir('libs'))
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+    from(sourceSets.bootstrap.output)
+    from(sourceSets.main.output) {
+        include 'dev/anya/themenuworks/layout/**'
+        include 'dev/anya/themenuworks/assets/**'
+        include 'assets/themenuworks/demo/orbit.gif'
+    }
+    from(tasks.named('jar').flatMap { it.archiveFile }) { into 'META-INF/themenuworks' }
+    from('LICENSE')
+    from('docs/ASSET_LICENSES.md') { into 'META-INF' }
+    manifest {
+        attributes('Implementation-Version': project.version,
+                'Implementation-Title': 'The Menu Works Mod',
+                'Automatic-Module-Name': 'dev.anya.themenuworks.bootstrap',
+                'FMLModType': 'LIBRARY')
+    }
+}
+tasks.named('assemble') { dependsOn tasks.named('distributionJar') }
+tasks.register('acceptanceJar', Jar) {
+    group = 'verification'
+    description = 'Builds a disposable hosted-CI observer; never part of the installable mod or delivery artifact.'
+    dependsOn tasks.named('acceptanceClasses')
+    archiveFileName.set('menu-works-ci-observer.jar')
+    destinationDirectory.set(layout.buildDirectory.dir('acceptance'))
+    from(sourceSets.acceptance.output)
+    manifest {
+        attributes('Implementation-Version': project.version,
+                'Implementation-Title': 'The Menu Works hosted CI observer - not for distribution')
+    }
 }
 tasks.register('apiSignatures') {
     dependsOn classes

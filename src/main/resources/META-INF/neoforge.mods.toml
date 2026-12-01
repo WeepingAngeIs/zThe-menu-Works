@@ -6,7 +6,7 @@ modId="themenuworks"
 version="${version}"
 displayName="The Menu Works Plus"
 authors="anya6666"
-description='''Compact visual editors for the title and later resource-loading screen. Client only, native fallback, no music engine. The bootstrap provider remains unchanged.'''
+description='''Compact visual editors for title, resource loading and early bootstrap. One installable JAR, client only, native fallback, no music engine. Existing early-provider selection is preserved.'''
 [[mixins]]
 config="themenuworks.mixins.json"
 [[dependencies.themenuworks]]

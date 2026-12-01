@@ -52,7 +52,11 @@ public final class LayoutIO {
         if (phase == null) throw new IllegalArgumentException("Layout phase is required");
         this.directory = directory.toAbsolutePath().normalize();
         this.phase = phase;
-        this.stem = phase == Phase.TITLE ? "layout" : "loading-layout";
+        this.stem = switch (phase) {
+            case TITLE -> "layout";
+            case RESOURCE_LOAD -> "loading-layout";
+            case BOOTSTRAP -> "bootstrap-layout";
+        };
     }
 
     public Phase phase() { return phase; }
@@ -95,7 +99,13 @@ public final class LayoutIO {
                 "Saved layout failed: " + failure + ". " + fallbackName() + " retained; original was left untouched.");
     }
 
-    private String fallbackName() { return phase == Phase.TITLE ? "Vanilla title" : "Vanilla loading screen"; }
+    private String fallbackName() {
+        return switch (phase) {
+            case TITLE -> "Vanilla title";
+            case RESOURCE_LOAD -> "Vanilla loading screen";
+            case BOOTSTRAP -> "Native bootstrap window";
+        };
+    }
 
     public void save(Layout layout) throws IOException {
         final byte[] bytes;
@@ -335,7 +345,8 @@ public final class LayoutIO {
                 if (element.visible) visibleActions.add(element.action);
             } else require(element.action.isEmpty(), "Only buttons can have actions: " + element.id);
             if (element.kind.isIndicator()) {
-                require(layout.phase == Phase.RESOURCE_LOAD, "Loading indicators require the RESOURCE_LOAD phase");
+                require(layout.phase == Phase.RESOURCE_LOAD || layout.phase == Phase.BOOTSTRAP,
+                        "Loading indicators require the RESOURCE_LOAD or BOOTSTRAP phase");
                 require(element.asset.isEmpty() && element.hoverAsset.isEmpty(), "Loading indicators cannot use image assets");
                 require(element.text.isEmpty(), "Loading indicator text comes from actual runtime state");
                 if (element.visible && element.kind == Kind.PROGRESS) visibleProgress = true;

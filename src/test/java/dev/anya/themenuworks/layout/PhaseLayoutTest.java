@@ -148,12 +148,12 @@ class PhaseLayoutTest {
     }
 
     @Test
-    void v2RequiresExplicitKnownPhaseAndDoesNotPretendBootstrapIsSupported() {
+    void v2RequiresExplicitKnownPhaseAndLegacyStillMeansTitleOnly() {
         String current = LayoutIO.toJson(Layout.resourceLoadingDemo());
         JsonObject missing = JsonParser.parseString(current).getAsJsonObject();
         missing.remove("phase");
         assertThrows(IllegalArgumentException.class, () -> LayoutIO.parse(missing.toString()));
-        assertThrows(IllegalArgumentException.class, () -> LayoutIO.parse(current.replace("RESOURCE_LOAD", "BOOTSTRAP")));
+        assertThrows(IllegalArgumentException.class, () -> LayoutIO.parse(current.replace("RESOURCE_LOAD", "UNKNOWN_PHASE")));
         assertThrows(IllegalArgumentException.class, () -> LayoutIO.parse(current.replace("\"RESOURCE_LOAD\"", "null")));
         JsonObject legacyWithPhase = JsonParser.parseString(current).getAsJsonObject();
         legacyWithPhase.addProperty("version", 1);

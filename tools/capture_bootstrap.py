@@ -192,7 +192,7 @@ def capture_bootstrap(scenario: str) -> int:
 
 def image_phase(name: str) -> str:
     if name == "00-stock-fml-bootstrap.png":
-        return "stock-fml-bootstrap; customization blocked for ordinary single mod JAR"
+        return "stock FML bootstrap in development regression; not custom-provider proof"
     if name.startswith("vanilla-"):
         return "working vanilla title fallback"
     if name.startswith("loading-editor-"):
@@ -224,6 +224,8 @@ def stage_evidence() -> int:
     records = []
     images = []
     results = []
+    production_results = []
+    production_captures = {}
     jars = []
     report_issues = []
     unit = {"kind": "headless JUnit", "screenshots": "None: these tests do not render a client",
@@ -247,6 +249,10 @@ def stage_evidence() -> int:
 
     for source in sorted(owned("build/libs").glob("*.jar")):
         jars.append(copy(source, "libs/" + source.name))
+    if owned("build/package-report.json").is_file():
+        copy(owned("build/package-report.json"), "package-report.json")
+    if owned("build/production-smoke/installation.json").is_file():
+        copy(owned("build/production-smoke/installation.json"), "production-smoke/installation.json")
     for source in sorted(owned("build/test-results/test").glob("TEST-*.xml")):
         copy(source, "unit-tests/xml/" + source.name)
         try:
@@ -294,7 +300,8 @@ def stage_evidence() -> int:
                 image = {**record, "scenario": scenario, "phase": image_phase(source.name),
                          "width": width, "height": height, "pixelsModified": False,
                          "commit": provenance()["commit"], "runUrl": provenance()["runUrl"],
-                         "jarSha256": jars[0]["sha256"] if len(jars) == 1 else None}
+                         "jarSha256": jars[0]["sha256"] if len(jars) == 1 else None,
+                         "executionScope": "Development runClient compiled classes; packaged runtime is verified separately"}
                 if source.name in loading_captures:
                     image["loadingObservation"] = loading_captures[source.name]
                     observation = loading_captures[source.name]
@@ -309,6 +316,66 @@ def stage_evidence() -> int:
                     report_issues.append({"file": record["path"], "issue": "Incomplete or invalid scenario JSON"})
                 results.append({"scenario": scenario, "status": result.get("status", "UNKNOWN"),
                                 "report": record["path"]})
+    production_expected = {"normal", "restart", "missing", "corrupt", "bad-layout", "stock-control"}
+    for scenario in sorted(production_expected):
+        folder = owned("build/production-smoke/" + scenario)
+        result = {}
+        result_path = folder / "production-result.json"
+        if result_path.is_file():
+            try:
+                result = json.loads(result_path.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                report_issues.append({"file": str(result_path.relative_to(ROOT)), "issue": "Invalid production report"})
+        observations = {item.get("file"): item for item in result.get("captures", [])}
+        for source in sorted(folder.glob("*")):
+            accepted = {"production-result.json", "bootstrap.json", "bootstrap-capture.json",
+                        "expected-bootstrap.sha256", "production-log-extract.txt"}
+            if not source.is_file() or source.name.endswith(".tmp.png"):
+                continue
+            if source.suffix != ".png" and source.name not in accepted:
+                continue
+            record = copy(source, "production-smoke/" + scenario + "/" + source.name)
+            if source.suffix == ".png":
+                data = source.read_bytes()
+                if data[:8] != b"\x89PNG\r\n\x1a\n":
+                    raise ValueError("Invalid original production PNG header")
+                width, height = struct.unpack(">II", data[16:24])
+                phase = {"early-custom.png": "custom early bootstrap before real window handoff",
+                         "early-native-fallback.png": "selected custom provider retaining native early fallback",
+                         "stock-negative-control.png": "stock provider negative control; NOT custom-provider proof",
+                         "bootstrap-editor-edited.png": "shared early-bootstrap visual editor after interaction",
+                         "bootstrap-editor-saved.png": "saved early-bootstrap layout in shared editor",
+                         "title-after-cold.png": "working title after packaged production cold boot",
+                         "title-after-reload.png": "working title after actual production resource reload",
+                         "native-options.png": "native Options action from packaged title"}.get(source.name, "actual production resource-loading frame")
+                image = {**record, "scenario": "production-" + scenario, "phase": phase,
+                         "width": width, "height": height, "pixelsModified": False,
+                         "executionScope": "Exact packaged JAR; production forgeclient plus excluded CI-only observer",
+                         "commit": provenance()["commit"], "runUrl": provenance()["runUrl"],
+                         "jarSha256": result.get("jarSha256", jars[0]["sha256"] if len(jars) == 1 else None),
+                         "actualProviderName": result.get("actualProviderName"),
+                         "customProviderGate": result.get("customProviderGate")}
+                if source.name in observations:
+                    image["loadingObservation"] = observations[source.name]
+                images.append(image)
+            elif source.name == "production-result.json":
+                production_results.append({"scenario": scenario, "status": result.get("status", "UNKNOWN"),
+                                           "actualProviderName": result.get("actualProviderName"),
+                                           "actualProviderClass": result.get("actualProviderClass"),
+                                           "customProviderGate": result.get("customProviderGate"),
+                                           "jarSha256": result.get("jarSha256"), "report": record["path"]})
+            elif source.name == "bootstrap-capture.json":
+                try:
+                    captured = json.loads(source.read_text(encoding="utf-8"))
+                    original = folder / str(captured.get("screenshot", "__missing__"))
+                    production_captures[scenario] = {
+                        "status": captured.get("status"), "screenshot": captured.get("screenshot"),
+                        "sha256": captured.get("sha256"),
+                        "originalHashMatches": original.is_file() and hashlib.sha256(original.read_bytes()).hexdigest() == captured.get("sha256"),
+                        "providerSnapshotBeforeCapture": captured.get("providerSnapshotBeforeCapture"),
+                        "report": record["path"]}
+                except (json.JSONDecodeError, OSError, TypeError):
+                    report_issues.append({"file": record["path"], "issue": "Invalid production capture report"})
     if len(images) > 256 or sum(record["bytes"] for record in records) > 256 * 1024 * 1024:
         raise ValueError("Evidence bundle exceeded its count or byte limit.")
     bootstrap = {"status": "NO_CAPTURE_REPORT", "customBootstrapImplemented": False}
@@ -325,23 +392,34 @@ def stage_evidence() -> int:
         except json.JSONDecodeError:
             bootstrap["status"] = "INVALID_CAPTURE_REPORT"
             report_issues.append({"file": "client-smoke/normal/bootstrap-capture.json", "issue": "Invalid bootstrap capture JSON"})
+    custom_bootstrap_passed = all(
+        any(r["scenario"] == scenario and r["status"] == "PASS" and r.get("customProviderGate") is True for r in production_results)
+        and production_captures.get(scenario, {}).get("status") == "CAPTURED"
+        and production_captures.get(scenario, {}).get("screenshot") == "early-custom.png"
+        and production_captures.get(scenario, {}).get("originalHashMatches") is True
+        for scenario in ("normal", "restart"))
     index = {**provenance(), "createdUtc": utc(), "jars": jars, "clientScenarios": results,
+             "productionScenarios": production_results,
+             "productionBootstrapCaptures": production_captures,
              "unitTests": unit, "screenshots": images, "files": records, "reportIssues": report_issues,
              "expectedClientScenarios": sorted(SCENARIOS),
              "missingClientReports": sorted(SCENARIOS - {result["scenario"] for result in results}),
-             "execution": "Free GitHub-hosted Ubuntu, Xvfb/Mesa, Gradle runClient from this commit's compiled classes; no live profile install",
-             "jarScope": "The attached ordinary mod JAR is built from the same compiled output, with CI observers excluded. "
-                         "Archive integrity and contents are checked separately; this is not a packaged-JAR installation test.",
-             "bootstrapCustomization": "NOT_IMPLEMENTED: ordinary mod JAR cannot also be the early SERVICE-layer provider",
-             "bootstrapEvidence": "Original stock fmlearlywindow pixels, before Minecraft window handoff",
+             "expectedProductionScenarios": sorted(production_expected),
+             "missingProductionReports": sorted(production_expected - {result["scenario"] for result in production_results}),
+             "execution": "Free GitHub-hosted Ubuntu, Xvfb/Mesa. Development regression and separately labelled production packaged-JAR launches; no live profile install.",
+             "jarScope": "One installable JAR: outer early service plus fixed embedded ordinary Menu Works game module. CI observers are excluded. "
+                         "Production reports verify actual selected provider, launcher, loaded class bytes, JAR SHA-256 and original captures.",
+             "bootstrapCustomization": "VERIFIED_PRODUCTION_CUSTOM_PROVIDER" if custom_bootstrap_passed else "NOT_YET_VERIFIED; inspect production reports",
+             "bootstrapEvidence": "Production early-custom PNGs require the custom provider's pre-handoff frame counter and the original early window. Development stock and production stock-control PNGs are labelled controls, never custom proof.",
              "bootstrapCapture": bootstrap,
              "assets": "Original orbit fixture and native Minecraft/NeoForge UI; no user art or imported pack assets",
-             "omittedForPrivacy": ["raw client/Gradle logs", "crash reports", "options and config profiles",
+             "omittedForPrivacy": ["full raw client/Gradle logs (labelled synthetic production extracts are included)", "crash reports", "options and config profiles",
                                    "world saves and player data", "server lists", "imported assets"],
              "captureScope": "Every PNG is an original capture; assertions without captures remain in scenario JSON. "
                              "Viewport screenshots are representative, not a screenshot of every asserted GUI scale.",
              "limitations": ["Original Miku asset and installed full pack were not this fixture.",
-                             "Bootstrap capture proves the stock early window, not its replacement.",
+                             "Only production early-custom captures establish custom bootstrap; stock controls do not.",
+                             "Provider integration is pinned to FML 4.0.44 / NeoForge 21.1.249; private native rendering attachment falls back if its checked contract changes.",
                              "Headless unit checks have no screenshots.",
                              "Hosted software rendering does not establish behavior on every GPU or OS."]}
     write_json(owned("build/evidence/INDEX.json"), index)
@@ -354,8 +432,8 @@ def stage_evidence() -> int:
     else:
         lines += ["No JAR was produced before this run stopped.", ""]
     lines += ["## Original client screenshots", "",
-              "The stock bootstrap capture is the unchanged FML early window. Custom early-window replacement is not implemented.", "",
-              f"Bootstrap capture status: **{bootstrap['status']}**.", "",
+              index["bootstrapEvidence"], "",
+              f"Custom bootstrap status: **{index['bootstrapCustomization']}**. Development stock capture: **{bootstrap['status']}**.", "",
               "| Scenario | Original PNG | Phase |", "| --- | --- | --- |"]
     for entry in images:
         lines.append(f"| {entry['scenario']} | [{Path(entry['path']).name}]({entry['path']}) | {entry['phase']} |")
@@ -364,15 +442,19 @@ def stage_evidence() -> int:
               "## Reports", "", "| Scenario | Status | Report |", "| --- | --- | --- |"]
     for result in results:
         lines.append(f"| {result['scenario']} | {result['status']} | [result.json]({result['report']}) |")
+    lines += ["", "## Exact packaged production reports", "", "| Scenario | Status | Actual provider | Report |",
+              "| --- | --- | --- | --- |"]
+    for result in production_results:
+        lines.append(f"| {result['scenario']} | {result['status']} | {result.get('actualProviderName')} | [production-result.json]({result['report']}) |")
     lines += ["", f"Headless JUnit: {unit['tests']} tests, {unit['failures']} failures, {unit['errors']} errors, "
               f"{unit['skipped']} skipped. No screenshots are applicable to those tests.", "",
-              "Raw logs, crash reports, profile/config files, worlds/player data, server lists and imported assets are excluded.", "",
+              "Labelled extracts from synthetic production logs are included. Full logs, crash reports, profile/config files, worlds/player data, server lists and imported assets are excluded.", "",
               index["captureScope"], "", "## Limits", ""]
     lines += ["- " + value for value in index["limitations"]]
     owned("build/evidence/INDEX.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     owned("build/evidence/SHA256SUMS.txt").write_text(
         "".join(record["sha256"] + "  " + record["path"] + "\n" for record in records), encoding="utf-8")
-    print(f"Staged {len(images)} original PNGs, {len(results)} client reports and {unit['tests']} headless tests.")
+    print(f"Staged {len(images)} original PNGs, {len(results)} development and {len(production_results)} production reports, {unit['tests']} headless tests.")
     return 0
 
 

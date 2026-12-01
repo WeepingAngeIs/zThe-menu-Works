@@ -23,7 +23,11 @@ jobs:
           gradle-version: '8.14.3'
           cache-read-only: false
       - name: Compile and unit checks
-        run: gradle --no-daemon build
+        run: |
+          python3 -m py_compile tools/*.py
+          gradle --no-daemon build acceptanceJar
+      - name: Single installable JAR and checksums
+        run: python3 tools/verify_package.py
       - name: Virtual display dependencies
         run: |
           sudo apt-get update -qq
@@ -54,30 +58,12 @@ jobs:
             fi
             python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); print(json.dumps(r, indent=2)); assert r["status"]=="PASS", r' "build/client-smoke/$scenario/result.json"
           done
-      - name: Single mod JAR and checksums
+      - name: Exact packaged production cold boots and reloads
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          ALSOFT_DRIVERS: 'null'
         run: |
-          sha256sum build/libs/*.jar > build/SHA256SUMS.txt
-          python3 - <<'PY'
-          import glob,zipfile
-          jars = glob.glob('build/libs/*.jar')
-          assert len(jars) == 1, 'Exactly one standalone mod JAR is required'
-          early_services = {
-              'cpw.mods.modlauncher.api.ITransformationService',
-              'net.neoforged.neoforgespi.locating.IModFileCandidateLocator',
-              'net.neoforged.neoforgespi.locating.IModFileReader',
-              'net.neoforged.neoforgespi.locating.IDependencyLocator',
-              'net.neoforged.neoforgespi.earlywindow.GraphicsBootstrapper',
-              'net.neoforged.neoforgespi.earlywindow.ImmediateWindowProvider',
-          }
-          for path in jars:
-              with zipfile.ZipFile(path) as jar:
-                  names = set(jar.namelist())
-                  assert 'META-INF/neoforge.mods.toml' in names, 'Missing ordinary mod metadata'
-                  assert not any('ClientSmoke' in n or 'LoadingSmoke' in n for n in names), 'CI-only driver leaked into JAR'
-                  assert not any(n.endswith(('.ogg','.mp3','.mp4','.jar')) for n in names), 'Unexpected media or separate nested component'
-                  assert not any('META-INF/services/' + service in names for service in early_services), 'Ordinary mod JAR must not become an early service module'
-                  assert jar.testzip() is None
-          PY
+          timeout 1050s xvfb-run -a -s '-screen 0 1920x1080x24' python3 tools/production_acceptance.py
       - name: Stage original evidence and provenance
         if: always()
         run: python3 tools/capture_bootstrap.py index

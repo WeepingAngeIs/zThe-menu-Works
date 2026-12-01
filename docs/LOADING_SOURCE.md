@@ -33,13 +33,15 @@ At handoff, the early provider resolves `de.keksuccino.drippyloadingscreen.neofo
 
 For FancyMenu, [commit `ad3fa9c769f92f595ab62eff02ab8db2221b6341`][fancy-pin] declares 3.9.12. Its [metadata][fancy-metadata] requires `konkrete >= 1.9.4` and client-side `melody >= 1.0.6`, and lists Drippy as optional. It also lists optional `findme`, `rinku`, `fancy_entity_renderer`, and `watermedia` integrations. Their removal is outside this audit. FancyMenu's current branch has moved to a newer version, so the pinned 3.9.12 source was used for dependency claims.
 
-### Same ordinary JAR: bootstrap discovery limitation
+### Flat ordinary JAR: bootstrap discovery limitation and later one-file candidate
 
 NeoForge 21.1.249's FML **4.0.44** source was also inspected, pinned to [official FancyModLoader commit `96010059ad23bfcef8be966c1a675a3abe4c8867`][fml-pin]. `ImmediateWindowHandler.load` chooses bootstrap services from the **SERVICE** module layer before ordinary mod loading. `TransformerDiscovererConstants` classifies JARs exposing either early-window SPI as SERVICE candidates. `ModDirTransformerDiscoverer` scans top-level mod JARs at that stage. `LaunchContext` records those already loaded paths; later `ModDiscoverer.addPath` skips a path already located. [FML source][fml-pin]
 
 The resulting constraint is specific: adding early-window service entries directly to the existing ordinary client-mod JAR makes that JAR a service-layer candidate and prevents its later discovery as the ordinary title/editor mod. Putting the provider only in ordinary JarJar dependencies is too late for the initial provider selection. This is a source-supported packaging blocker, not a failed user installation or a runtime test result. No supported same-ordinary-JAR bootstrap route has been established here.
 
-The current integration scope therefore preserves the selected Drippy early provider and adds independent support for the **later resource overlay** in The Menu Works. It must not advertise bootstrap replacement or tell the user to remove either Drippy JAR. The normal Drippy JAR remains necessary for the early provider's reflected handoff, even if a new renderer decorates its later overlay. For that path, `CustomLoadingOverlay` passes the supplied `ReloadInstance` and completion consumer directly to `LoadingOverlay` and does not override `render`.
+That was the verified 0.2.0 scope: preserve the selected Drippy early provider and add independent support for the **later resource overlay**. The 0.3.0 candidate now tests a different one-file structure: an outer early service/library and the fixed embedded ordinary Menu Works game module, registered through the public candidate-locator API. This does not erase the flat-JAR limitation or make ordinary JarJar discovery early enough. See [the independent implementation and exact production gates](BOOTSTRAP_CANDIDATE.md); a candidate or stock screenshot is not a passing bootstrap result.
+
+No result here permits removal of either Drippy JAR. The normal Drippy JAR remains necessary for the existing selected early provider's reflected handoff, even if a new renderer decorates its later overlay. For that path, `CustomLoadingOverlay` passes the supplied `ReloadInstance` and completion consumer directly to `LoadingOverlay` and does not override `render`.
 
 Official source archives used for this loader-boundary check:
 
