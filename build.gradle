@@ -21,16 +21,12 @@ neoForge {
 }
 sourceSets {
     bootstrap {
-        java.srcDir 'src/bootstrap/java'
-        resources.srcDir 'src/bootstrap/resources'
         // The pinned NeoForge classpath supplies FML 4.0.44, earlydisplay, Gson
         // and LWJGL. None of those dependencies is copied into our distribution.
         compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
         runtimeClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
     }
     acceptance {
-        java.srcDir 'src/acceptance/java'
-        resources.srcDir 'src/acceptance/resources'
         compileClasspath += sourceSets.bootstrap.compileClasspath + sourceSets.bootstrap.output
         runtimeClasspath += sourceSets.main.compileClasspath + sourceSets.main.output + sourceSets.bootstrap.output
     }
