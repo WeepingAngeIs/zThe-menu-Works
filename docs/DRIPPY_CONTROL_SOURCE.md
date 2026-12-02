@@ -1,5 +1,10 @@
 # Original Drippy control: source, binary and rights audit
 
+**Subsequent result:** [the verified beta.2 report](VERIFIED_DRIPPY_BETA.md) records the
+completed original-provider control, same-JAR coexistence correction, exact final JAR,
+successful focused run, and consolidated original captures. This audit retains its
+preparation-time wording and exact upstream input pins; it is not the runtime result.
+
 Audit date: **2026-12-02 (UTC)**. This document records preparation for a narrow hosted comparison using the original Drippy provider. It does **not** report that the new Drippy control has run or passed. The existing Menu Works 0.3.0-beta.1 custom-provider evidence remains [run 46610192794](VERIFIED_BOOTSTRAP_BETA.md); repeating those passing scenarios is outside this comparison.
 
 Only public author sources and releases were used. The five published JARs and two published source archives were downloaded into memory, checked as ZIP data and hashed. No Java process, local build, local game test, installation, third-party modification, or redistribution was performed during this audit. No Unyielding artwork, character animation, audio, active instance or private configuration was accessed.

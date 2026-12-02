@@ -1,5 +1,10 @@
 # Verified bootstrap beta: 0.3.0-beta.1
 
+**Historical standalone result.** The later [0.3.0-beta.2 report](VERIFIED_DRIPPY_BETA.md)
+records the original-Drippy coexistence finding, its same-JAR drawing-order correction,
+fresh beta.2 regressions, and completed provider-competition checks. The values below
+continue to identify only beta.1 and its original run.
+
 The same installable Menu Works JAR now supplies a verified early bootstrap provider on
 **Minecraft 1.21.1 / NeoForge 21.1.249 / FML 4.0.44 / Java 21**. The final hosted batch
 selected that provider during real production cold launches, captured its original early

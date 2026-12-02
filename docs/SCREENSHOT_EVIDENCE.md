@@ -1,5 +1,40 @@
 # Screenshot evidence
 
+## Same-JAR loading and original Drippy comparison: 176 original captures
+
+The final focused comparison passed
+[run 46816977913](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/46816977913),
+observer/workflow commit `2eb4d019f64835cd443ad1091ae11b6358b795e3`, against the exact
+**0.3.0-beta.2** product built from `f6f48a930d44d2d2b7336e6f466fe3e7b03f3236`.
+The JAR is **193,690 bytes**, SHA-256
+`d8a03c63608800d4566047f697ad6c52c387acca0f63b8de3ca35c59556e3404`.
+
+One named artifact,
+[menu-works-batch-evidence-46816977913-2eb4d019f64835cd443ad1091ae11b6358b795e3](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/46816977913/artifacts/15572493872),
+contains **176 untouched original captures**, the exact JAR, reports, labelled logs,
+dependency locks, headless XML/HTML, and image/file provenance. Its original ZIP is
+13,299,720 bytes, SHA-256 `d4e9eed156019a87eb77ae831daefd524f0d93f4a968becd76899931017855f4`.
+All 275 indexed payload sizes/hashes were independently checked after download.
+
+| Capture group | Original source | Count / scope |
+| --- | --- | --- |
+| New Drippy-selected coexistence | 46816977913 / 2eb4d019…; exact beta.2 JAR | 15; original Drippy early window, real F8/save opt-in, final resource reload and native title actions |
+| New Menu Works-selected coexistence | 46816977913 / 2eb4d019…; same exact beta.2 JAR | 13; genuine Menu Works early window with both Drippy files installed, cold later loading and actual reload |
+| Reused beta.2 standalone | 46814811232 / f6f48a93…; same exact JAR | 137; nine development and six packaged production cases |
+| Reused original Drippy baseline | 46811958782 / c375a83b…; Menu Works absent | 11; original provider/control; its old intermediate cold-resource images do not prove final native drawing |
+
+The source runs' overall failures remain disclosed: beta.2's standalone checks passed
+before a CI observer failure, and the original Drippy baseline passed before another case
+failed. Only those successful subsets were reused, byte for byte. The final continuation
+rebuilt no product and reran no completed standalone or baseline checks. The 52 headless
+checks have results but **no screenshots**. No separate visual demo is represented as their
+proof. Two additional PNGs are source fixtures, not captures.
+
+See [the complete verified report](VERIFIED_DRIPPY_BETA.md) for the original image map,
+actual selected-provider origins, final-frame pixel gates, draw-order fix, timing/memory
+observations, FancyMenu toolbar limitation and current-pack gaps. Stock FML and native
+fallback images remain explicitly labelled controls, never custom-provider proof.
+
 ## Bootstrap beta: 137 original captures
 
 The same-JAR early provider and preserved later behavior passed
