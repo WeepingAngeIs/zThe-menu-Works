@@ -7,6 +7,7 @@ import math
 import os
 from pathlib import Path
 import shutil
+import struct
 import sys
 import time
 import zipfile
@@ -21,6 +22,11 @@ PRIOR_HASH = "03eca59434294a4f066f427fd29ea1e6450eccc6296bb27545a2f919d713c886"
 OLD_PRODUCT_HASH = "d8a03c63608800d4566047f697ad6c52c387acca0f63b8de3ca35c59556e3404"
 OLD_PRODUCT = "the-menu-works-neoforge-1.21.1-0.3.0-beta.2.jar"
 PACKAGE = ROOT / "build/package-report.json"
+BUILT = ROOT / "build/reused-toolbar-build"
+BUILD_COMMIT = "03401e489396894a8f93d75aaed1fffffb80705e"
+BUILD_RUN = "46941167643"
+BUILD_INDEX_HASH = "c9489f1a93ac6b690a73602a4f0d9e4882bbfa8f673efd26305871ec48490261"
+PRODUCT_HASH = "89a36d5c482fb9ceb7f24c16fd54685512615d8853a74d9b77092562b800322e"
 require, read, dump, digest = native.require, native.read, native.dump, native.digest
 
 
@@ -28,7 +34,7 @@ def provenance():
     package = read(PACKAGE) if PACKAGE.exists() else {}
     run, commit = os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_SHA"]
     return {"repository": "WeepingAngeIs/zThe-menu-Works", "runId": run, "harnessCommit": commit,
-        "productCommit": commit, "runUrl": f"https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/{run}",
+        "productCommit": BUILD_COMMIT, "productBuildRunId": BUILD_RUN, "runUrl": f"https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/{run}",
         "productFile": package.get("product"), "productSha256": package.get("sha256"),
         "artifactName": f"menu-works-toolbar-evidence-{run}-{commit}"}
 
@@ -55,11 +61,72 @@ def package_entries(path):
     return entries
 
 
+def without_line_numbers(data):
+    """Read classfile structure and blank only source line numbers, never bytecode."""
+    result = bytearray(data); names = {}; tables = 0
+    u2 = lambda at: struct.unpack_from(">H", data, at)[0]
+    u4 = lambda at: struct.unpack_from(">I", data, at)[0]
+    require(data[:4] == b"\xca\xfe\xba\xbe", "Not a classfile")
+    pos, index = 10, 1
+    while index < u2(8):
+        tag = data[pos]; pos += 1
+        if tag == 1:
+            size = u2(pos); pos += 2; names[index] = data[pos:pos + size]; pos += size
+        elif tag in (3, 4, 9, 10, 11, 12, 17, 18): pos += 4
+        elif tag in (5, 6): pos += 8; index += 1
+        elif tag in (7, 8, 16, 19, 20): pos += 2
+        elif tag == 15: pos += 3
+        else: raise AssertionError("Unknown constant-pool tag")
+        index += 1
+    def attributes(at):
+        nonlocal tables
+        count = u2(at); at += 2
+        for _ in range(count):
+            name, size = names[u2(at)], u4(at + 2); start = at + 6; end = start + size
+            require(end <= len(data), "Attribute outside classfile")
+            if name == b"LineNumberTable":
+                count_lines = u2(start); require(size == 2 + count_lines * 4, "Invalid line table")
+                for line in range(count_lines):
+                    offset = start + 2 + line * 4 + 2
+                    result[offset:offset + 2] = b"\0\0"
+                tables += 1
+            elif name == b"Code":
+                nested = start + 8 + u4(start + 4)
+                nested += 2 + u2(nested) * 8
+                require(attributes(nested) == end, "Code attributes did not consume exact boundary")
+            at = end
+        return at
+    pos += 6
+    pos += 2 + u2(pos) * 2
+    for _ in range(2):  # fields and methods
+        count = u2(pos); pos += 2
+        for _ in range(count): pos = attributes(pos + 6)
+    require(attributes(pos) == len(data), "Unparsed classfile bytes")
+    return bytes(result), tables
+
+
+def stage_built_candidate():
+    require(digest(BUILT / "TOOLBAR-INDEX.json") == BUILD_INDEX_HASH, "Initial build index changed")
+    initial = read(BUILT / "TOOLBAR-INDEX.json")
+    require(initial["runId"] == BUILD_RUN and initial["newOriginalCaptures"] == 0, "Wrong build-only attempt")
+    for row in initial["files"]:
+        source = native.safe(BUILT / row["path"])
+        require(source.resolve().is_relative_to(BUILT) and source.stat().st_size == row["bytes"] and digest(source) == row["sha256"], "Initial artifact changed: " + row["path"])
+    package = read(BUILT / "package-report.json")
+    require(package["status"] == "PASS" and package["commit"] == BUILD_COMMIT and package["runId"] == BUILD_RUN, "Wrong original build")
+    product = BUILT / "libs" / package["product"]
+    require(product.stat().st_size == 195141 and digest(product) == PRODUCT_HASH == package["sha256"], "Exact built JAR changed")
+    (ROOT / "build/libs").mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(product, ROOT / "build/libs" / product.name)
+    shutil.copyfile(BUILT / "package-report.json", PACKAGE)
+    shutil.copyfile(BUILT / "SHA256SUMS.txt", ROOT / "build/SHA256SUMS.txt")
+
+
 def verify_candidate():
     verify_prior()
     package = read(PACKAGE)
     require(package["status"] == "PASS" and package["version"] == "0.3.0-beta.3", "Wrong candidate package")
-    require(package["commit"] == os.environ["GITHUB_SHA"] and package["runId"] == os.environ["GITHUB_RUN_ID"], "Candidate provenance mismatch")
+    require(package["commit"] == BUILD_COMMIT and package["runId"] == BUILD_RUN and package["sha256"] == PRODUCT_HASH, "Candidate provenance mismatch")
     product = ROOT / "build/libs" / package["product"]
     require(product.stat().st_size == package["bytes"] and digest(product) == package["sha256"], "Packaged bytes changed")
     before, after = package_entries(PRIOR / "libs" / OLD_PRODUCT), package_entries(product)
@@ -67,11 +134,17 @@ def verify_candidate():
     allowed = {"outer/META-INF/MANIFEST.MF", "client/META-INF/MANIFEST.MF", "client/META-INF/neoforge.mods.toml"}
     allowed.update("client/dev/anya/themenuworks/client/" + name + ".class" for name in
         ("ClientRuntime", "EditorScreen", "WorksTitleScreen", "OwnControlSafeArea"))
-    require(set(changed) <= allowed, "Changes escaped own controls/version: " + str(set(changed) - allowed))
+    debug_only = []
+    for name in sorted(set(changed) - allowed):
+        require(name.startswith("client/dev/anya/themenuworks/client/EditorScreen$") or name == "client/dev/anya/themenuworks/client/WorksTitleScreen$ElementButton.class", "Change escaped own editor/control class: " + name)
+        old_normalized, old_tables = without_line_numbers(before[name])
+        new_normalized, new_tables = without_line_numbers(after[name])
+        require(old_normalized == new_normalized and old_tables == new_tables, "Nested class differs beyond source line numbers: " + name)
+        debug_only.append({"path": name, "lineNumberTables": new_tables, "onlySourceLineNumbersChanged": True})
     require("client/dev/anya/themenuworks/client/OwnControlSafeArea.class" in changed, "Safe-area helper missing")
     dump(ROOT / "build/toolbar-package-diff.json", {**provenance(), "status": "PASS", "previousProductSha256": OLD_PRODUCT_HASH,
-        "changedEntries": changed, "unchangedEntries": sorted(name for name in before if before[name] == after.get(name)),
-        "scope": "Every other unpacked product entry is byte-identical, including early provider, later loading overlay, shared geometry, renderer and original assets; container metadata versions may differ"})
+        "changedEntries": changed, "sourceLineMetadataOnly": debug_only, "unchangedEntries": sorted(name for name in before if before[name] == after.get(name)),
+        "scope": "Only three control classes, the new helper, version metadata and verified source-line-number metadata in their nested classes differ; early provider, later loading overlay, shared geometry, renderer and assets remain byte-identical"})
     return product, package
 
 
@@ -228,6 +301,12 @@ def index():
     for name in ("package-report.json", "SHA256SUMS.txt", "toolbar-package-diff.json"):
         source = ROOT / "build" / name
         if source.exists(): shutil.copyfile(source, OUT / name)
+    if (BUILT / "TOOLBAR-INDEX.json").exists():
+        original = OUT / "initial-build-46941167643"; original.mkdir(exist_ok=True)
+        shutil.copyfile(BUILT / "TOOLBAR-INDEX.json", original / "source-index.json")
+        dump(original / "provenance.json", {"runId": BUILD_RUN, "commit": BUILD_COMMIT, "artifactId": "15640510133",
+            "sourceIndexSha256": BUILD_INDEX_HASH, "newOriginalCaptures": 0,
+            "scope": "Product build and packaging passed; original strict nested-class byte comparison stopped before game launch. Same JAR reused; source-line-number-only differences are independently checked in this run"})
     evidence = native.BASE / SCENARIO / "evidence"
     allowed = {"outcome.json", "observer-result.json", "native-actions.json", "fixture-scope.json", "retained-inputs.json", "production-log-extract.txt", "package-report.json", "state.json"}
     for source in sorted(evidence.glob("*")):
@@ -252,7 +331,7 @@ def index():
         "excluded": ["Private layouts/art/music", "player/world data", "full profiles", "third-party and observer JARs", "credentials"]}
     dump(OUT / "TOOLBAR-INDEX.json", result)
     (OUT / "TOOLBAR-INDEX.md").write_text("\n".join(["# Menu Works own-control toolbar fix", "", f"Status: **{result['status']}**", f"Run: {result['runUrl']}",
-        f"Candidate commit: `{result['productCommit']}`", f"Product: `{result['productFile']}` / `{result['productSha256']}`", "",
+        f"Candidate commit: `{result['productCommit']}` / build run `{BUILD_RUN}`", f"Verification harness: `{result['harnessCommit']}`", f"Product: `{result['productFile']}` / `{result['productSha256']}`", "",
         "New PNGs under toolbar-safe-area are original full-frame in-game captures. Sidecar JSON records exact candidate, run, viewport, measured live FancyMenu toolbar and native input receipts.",
         "previous-beta2-46934142009 preserves the complete previous batch unchanged, with original run/candidate attribution.", "", "## Limits", ""] + ["- " + s for s in result["limits"]]) + "\n")
     print(json.dumps({k: result[k] for k in ("status", "newOriginalCaptures", "issues")}), flush=True)
@@ -261,10 +340,11 @@ def index():
 
 def main():
     require_hosted()
+    if sys.argv[1:] == ["stage"]: stage_built_candidate(); return
     if sys.argv[1:] == ["index"]: index(); return
     require(os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted", "Standard hosted runner only")
     product, package = verify_candidate()
-    native.PRODUCT_NAME, native.PRODUCT_HASH, native.PRODUCT_COMMIT = product.name, package["sha256"], os.environ["GITHUB_SHA"]
+    native.PRODUCT_NAME, native.PRODUCT_HASH, native.PRODUCT_COMMIT = product.name, package["sha256"], BUILD_COMMIT
     native.SCENARIO, native.provenance = SCENARIO, provenance
     native.safe(native.BASE).mkdir(parents=True, exist_ok=True); require(not any(native.BASE.iterdir()), "Fresh fixture required")
     native.launcher.BASE = native.BASE; native.launcher.INSTALL = native.BASE / "installation"; native.launcher.provenance = provenance

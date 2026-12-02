@@ -337,11 +337,18 @@ jobs:
           run-id: 46934142009
           github-token: ${{ github.token }}
           path: build/reused-native-green
-      - name: Build scoped candidate and disposable pointer observer
+      - name: Reuse successful exact product build without repeating it
+        uses: actions/download-artifact@v4
+        with:
+          name: menu-works-toolbar-evidence-46941167643-03401e489396894a8f93d75aaed1fffffb80705e
+          run-id: 46941167643
+          github-token: ${{ github.token }}
+          path: build/reused-toolbar-build
+      - name: Compile disposable pointer observer and verify reused candidate bytes
         run: |
           python3 -m py_compile tools/toolbar_control.py tools/native_input_control.py tools/verify_package.py
-          gradle --no-daemon distributionJar nativeInputAcceptanceJar -PnativeInputProductVersion=0.3.0-beta.3
-          python3 tools/verify_package.py
+          gradle --no-daemon nativeInputAcceptanceJar -PnativeInputProductVersion=0.3.0-beta.3
+          python3 tools/toolbar_control.py stage
       - name: Virtual display and native pointer dependencies
         run: |
           sudo apt-get update -qq

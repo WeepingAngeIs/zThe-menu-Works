@@ -26,9 +26,15 @@ preventing title entry. That fallback is not separately runtime-tested here.
 
 ## Focused hosted verification
 
-The `[toolbar-fix]` job builds the one installable candidate and a disposable
-read-only observer on standard `ubuntu-24.04`, Java 21, Minecraft 1.21.1 and
-NeoForge 21.1.249. It follows the existing official production `forgeclient`
+The one installable candidate was built on standard `ubuntu-24.04` in
+[run 46941167643](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/46941167643),
+source `03401e489396894a8f93d75aaed1fffffb80705e`. Its successful package check
+records 195141 bytes and SHA-256
+`89a36d5c482fb9ceb7f24c16fd54685512615d8853a74d9b77092562b800322e`.
+That run stopped at the strict nested-class comparison before starting Minecraft;
+it has no new in-game screenshots. The continuation reuses this exact JAR and
+compiles only the disposable read-only observer. The target remains Java 21,
+Minecraft 1.21.1 and NeoForge 21.1.249, using the existing production `forgeclient`
 launcher fixture, with the retained Drippy provider configured. No new provider
 selection or cold-window claim is made.
 
@@ -39,10 +45,14 @@ Options/Video Settings clicks change GUI scale from 3 to 1; the title shortcut
 and Rotate button must remain clear of the expanded FancyMenu toolbar. Full
 framebuffer captures and independent live toolbar/input telemetry are retained.
 
-The packaged comparison allows only the three changed control classes, the new
-safe-area helper and version metadata to differ from beta.2. Every other
-unpacked entry must be byte-identical, including bootstrap/loading classes,
-shared geometry, renderer and original orbit art. Prior evidence from run
+The packaged comparison allows the three changed control classes, the new
+safe-area helper and version metadata to differ from beta.2. For nested classes
+of the changed controls only, it parses the classfile and normalizes **only source
+line numbers** in `LineNumberTable`; all other bytes must match, including the
+executable bytecode and other metadata. This resolves the original over-strict
+comparison without overlooking behavioral changes in those nested classes.
+Every other unpacked entry must be byte-identical, including bootstrap/loading
+classes, shared geometry, renderer and original orbit art. Prior evidence from run
 46934142009 is copied unchanged with its beta.2 and original-run attribution;
 it is not presented as new beta.3 runtime evidence. No repeated full matrix,
 audio or headless suite is scheduled. Headless archive checks have logs/results

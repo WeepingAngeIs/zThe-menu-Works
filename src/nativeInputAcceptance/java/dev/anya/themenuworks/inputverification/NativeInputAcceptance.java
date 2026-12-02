@@ -67,7 +67,8 @@ public final class NativeInputAcceptance {
         if (TOOLBAR_FIX) {
             JsonObject packaged = JsonParser.parseString(Files.readString(output.resolve("package-report.json"))).getAsJsonObject();
             require(packaged.get("status").getAsString().equals("PASS") && packaged.get("version").getAsString().equals(expectedVersion), "Wrong packaged candidate");
-            require(packaged.get("commit").getAsString().equals(System.getenv("GITHUB_SHA")) && packaged.get("runId").getAsString().equals(System.getenv("GITHUB_RUN_ID")), "Wrong build provenance");
+            require(packaged.get("commit").getAsString().equals("03401e489396894a8f93d75aaed1fffffb80705e") && packaged.get("runId").getAsString().equals("46941167643"), "Wrong reused build provenance");
+            require(packaged.get("sha256").getAsString().equals("89a36d5c482fb9ceb7f24c16fd54685512615d8853a74d9b77092562b800322e") && packaged.get("bytes").getAsLong() == 195141, "Reused candidate pin changed");
             productHash = packaged.get("sha256").getAsString(); productBytes = packaged.get("bytes").getAsLong();
         }
         require(Files.size(product) == productBytes && hash(Files.readAllBytes(product)).equals(productHash), "Candidate changed");
@@ -79,6 +80,7 @@ public final class NativeInputAcceptance {
         }
         REPORT.put("runId", System.getenv("GITHUB_RUN_ID")); REPORT.put("harnessCommit", System.getenv("GITHUB_SHA"));
         REPORT.put("productSha256", productHash); REPORT.put("versions", versions); REPORT.put("java", Runtime.version().toString());
+        REPORT.put("productCommit", TOOLBAR_FIX ? "03401e489396894a8f93d75aaed1fffffb80705e" : "f6f48a930d44d2d2b7336e6f466fe3e7b03f3236");
         REPORT.put("production", FMLLoader.isProduction()); REPORT.put("launchTarget", FMLLoader.launcherHandlerName()); REPORT.put("startedUtc", Instant.now().toString());
         REPORT.put("scope", "Post-title native XTest resize/input only; no new early-provider test, no simulated screen input or renderer");
         REPORT.put("captures", CAPTURES); REPORT.put("nativeEvents", EVENTS);
@@ -135,6 +137,7 @@ public final class NativeInputAcceptance {
             capture.put("file", png.getFileName().toString()); capture.put("sha256", hash(Files.readAllBytes(png)));
             capture.put("uniqueSampledColors", colors.size()); capture.put("runId", System.getenv("GITHUB_RUN_ID"));
             capture.put("harnessCommit", System.getenv("GITHUB_SHA")); capture.put("productSha256", productHash);
+            capture.put("productCommit", REPORT.get("productCommit"));
             capture.put("captureBoundary", "Unmodified framebuffer after complete GameRenderer.render; no crop, overlay, annotation or client pause");
             CAPTURES.add(capture); write(id + ".capture.json", capture); write(id + ".ack.json", capture);
             lastRequest = id;
