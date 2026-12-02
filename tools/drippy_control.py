@@ -767,23 +767,33 @@ def launch(scenario: str, manifests: list[dict], libraries: list[str], assets: P
            product: Path, dependencies: list[Path], fixtures: list[Path], *,
            loading_layout: Path | None = None, cold_only: bool = False,
            bootstrap_layout: Path | None = None, bootstrap_asset: Path | None = None,
-           expect_bootstrap_failure: bool = False) -> dict:
+           expect_bootstrap_failure: bool = False, expect_bootstrap_missing: bool = False) -> dict:
     if cold_only and scenario != "menuworks-with-drippy":
         raise ValueError("Cold-only observation is restricted to the approved provider-competition case")
     if bootstrap_layout is not None or bootstrap_asset is not None:
-        if not (cold_only and scenario == "menuworks-with-drippy" and bootstrap_layout is not None and bootstrap_asset is not None):
+        if not (cold_only and scenario == "menuworks-with-drippy" and bootstrap_layout is not None
+                and (bootstrap_asset is not None or expect_bootstrap_missing)):
             raise ValueError("A local early fixture requires the single provider-competition cold observation")
         for source, cap in ((bootstrap_layout, 65536), (bootstrap_asset, 65536)):
+            if source is None and expect_bootstrap_missing: continue
             if not safe(source).is_file() or source.stat().st_size > cap:
                 raise ValueError("Local early fixture is missing or exceeds its bound")
     if expect_bootstrap_failure and bootstrap_layout is None:
         raise ValueError("Expected early rejection requires the explicit local-file cold fixture")
+    if expect_bootstrap_missing and not (expect_bootstrap_failure and bootstrap_layout is not None and bootstrap_asset is None):
+        raise ValueError("Missing-file observation requires an explicit layout, expected failure and no supplied asset")
     game, evidence, title = prepare(scenario, product, dependencies, fixtures, loading_layout)
+    configured_asset = None
     if bootstrap_layout is not None:
         target = game / "config/themenuworks"
         (target / "assets/ci").mkdir(parents=True)
         shutil.copyfile(bootstrap_layout, target / "bootstrap-layout.json")
-        shutil.copyfile(bootstrap_asset, target / "assets/ci/user-early.gif")
+        configured_asset = target / "assets/ci/user-early.gif"
+        if expect_bootstrap_missing:
+            if os.path.lexists(configured_asset):
+                raise ValueError("Configured missing-file fixture unexpectedly exists; nothing will be removed")
+        else:
+            shutil.copyfile(bootstrap_asset, configured_asset)
     values = {"auth_player_name": "DrippyControlCI", "version_name": launcher.VERSION,
               "game_directory": str(game), "auth_uuid": "00000000-0000-4000-8000-000000000000",
               "auth_access_token": "0", "clientid": "0", "auth_xuid": "0", "user_type": "legacy",
@@ -815,6 +825,8 @@ def launch(scenario: str, manifests: list[dict], libraries: list[str], assets: P
         command += ["-Dthemenuworks.drippy.userEarlyAsset=ci/user-early.gif"]
     if expect_bootstrap_failure:
         command += ["-Dthemenuworks.drippy.expectUserEarlyFailure=true"]
+    if expect_bootstrap_missing:
+        command += ["-Dthemenuworks.drippy.expectUserEarlyMissing=true"]
     command += launcher.arguments(manifests, "jvm", values) + [main_class] + game_args
     environment = dict(os.environ)
     for name in ("MOD_CLASSES", "MOD_FOLDERS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS"):
@@ -832,6 +844,8 @@ def launch(scenario: str, manifests: list[dict], libraries: list[str], assets: P
                           if selected_menuworks else "Original Drippy 3.1.5 early renderer using explicitly labelled original procedural CI assets"),
                 "userEarlyAsset": "ci/user-early.gif" if bootstrap_layout is not None else None,
                 "expectedUserEarlyFailure": expect_bootstrap_failure,
+                "expectedUserEarlyMissing": expect_bootstrap_missing,
+                "configuredEarlyFileAbsentBeforeLaunch": not os.path.lexists(configured_asset) if expect_bootstrap_missing else None,
                 "artificialClientPause": False, "coldOnly": cold_only, "attempts": 0, "phaseRacesRejected": 0,
                 "peakObservedResidentKiB": 0, "memoryScope": "Whole client JVM sampled RSS; not mod-only memory",
                 "startedUtc": utc()}
@@ -862,6 +876,8 @@ def launch(scenario: str, manifests: list[dict], libraries: list[str], assets: P
         finally:
             terminate(process)
             metadata["clientExitCode"] = process.returncode
+            if expect_bootstrap_missing:
+                metadata["configuredEarlyFileAbsentAfterExit"] = not os.path.lexists(configured_asset)
             metadata["elapsedMilliseconds"] = round((time.monotonic() - started) * 1000)
             metadata["finishedUtc"] = utc()
             dump(evidence / "bootstrap-capture.json", metadata)
@@ -877,7 +893,9 @@ def launch(scenario: str, manifests: list[dict], libraries: list[str], assets: P
     product_unchanged = scenario == "drippy-baseline" or digest(game / "mods" / product.name) == PRODUCT_SHA256
     result = read_json(evidence / "drippy-result.json")
     passed = (process.returncode == 0 and result.get("status") == "PASS"
-              and metadata["status"] == "CAPTURED" and provider == expected_provider and product_unchanged)
+              and metadata["status"] == "CAPTURED" and provider == expected_provider and product_unchanged
+              and (not expect_bootstrap_missing or metadata["configuredEarlyFileAbsentBeforeLaunch"] is True
+                   and metadata["configuredEarlyFileAbsentAfterExit"] is True))
     outcome = {"scenario": scenario, "status": "PASS" if passed else "FAIL",
                "clientExitCode": process.returncode, "observerStatus": result.get("status", "MISSING"),
                "earlyCaptureStatus": metadata["status"], "providerSelectionAfter": provider,

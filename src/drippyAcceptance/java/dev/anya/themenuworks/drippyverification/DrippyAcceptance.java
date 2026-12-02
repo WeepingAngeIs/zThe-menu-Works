@@ -69,7 +69,7 @@ public final class DrippyAcceptance {
     private static volatile Object runtime, loadingService;
     private static Path output, config;
     private static String scenario, expectedProvider;
-    private static boolean productPresent, earlyMenuWorks, initialized, finished, coldOnly, expectUserEarlyFailure;
+    private static boolean productPresent, earlyMenuWorks, initialized, finished, coldOnly, expectUserEarlyFailure, expectUserEarlyMissing;
     private static int stage;
     private static long ticks, stageTick, firstTickNanos;
     private static Screen renderedScreen;
@@ -147,6 +147,9 @@ public final class DrippyAcceptance {
         require(!expectUserEarlyFailure || coldOnly && earlyMenuWorks
                 && "ci/user-early.gif".equals(System.getProperty("themenuworks.drippy.userEarlyAsset")),
                 "Expected early rejection requires the explicit local-file cold fixture");
+        expectUserEarlyMissing = Boolean.getBoolean("themenuworks.drippy.expectUserEarlyMissing");
+        require(!expectUserEarlyMissing || expectUserEarlyFailure,
+                "Missing early file requires the explicit expected-failure fixture");
         expectedProvider = required("themenuworks.drippy.expectedProvider");
         require(expectedProvider.equals(earlyMenuWorks ? "menuworks_early" : "drippy_early_window"), "Scenario/provider expectation mismatch");
         Path workspace = Path.of(System.getenv("GITHUB_WORKSPACE")).toRealPath();
@@ -159,6 +162,7 @@ public final class DrippyAcceptance {
         REPORT.put("captureBoundary", CAPTURE_BOUNDARY);
         REPORT.put("coldOnly", coldOnly);
         REPORT.put("expectedUserEarlyFailure", expectUserEarlyFailure);
+        REPORT.put("expectedUserEarlyMissing", expectUserEarlyMissing);
         REPORT.put("runId", System.getenv("GITHUB_RUN_ID"));
         REPORT.put("harnessCommit", System.getenv("GITHUB_SHA"));
         REPORT.put("checks", CHECKS); REPORT.put("captures", CAPTURES);
@@ -421,7 +425,9 @@ public final class DrippyAcceptance {
                     REPORT.put("loadingLayoutSha256", loadingLayoutBefore);
                     REPORT.put("resourceReloadRequested", false);
                     check(expectUserEarlyFailure ? "early-native-fallback-handoff" : "early-provider-handoff",
-                            expectUserEarlyFailure
+                            expectUserEarlyMissing
+                                    ? "Normal local asset read reported NoSuchFileException before any image reader; zero custom early/handoff frames or retained decoration; genuine native early rendering handed off to later loading and native/Fancy title"
+                                    : expectUserEarlyFailure
                                     ? "Normal decoder rejected the malformed local GIF; zero custom early/handoff frames or retained decoration; actual native early frames continued and handed off to visible later loading and native/Fancy title"
                                     : "Exact selected Menu Works provider retained its identity and completed handoff to visible cold loading and the native/Fancy title; all original dependency JARs remain installed");
                     finished = true;
@@ -509,6 +515,7 @@ public final class DrippyAcceptance {
     }
 
     private static void verifyRejectedEarlyFile(Map<?, ?> state) {
+        if (expectUserEarlyMissing) { verifyMissingEarlyFile(state); return; }
         require(Boolean.TRUE.equals(state.get("handedOff")) && Boolean.TRUE.equals(state.get("failed"))
                 && Boolean.TRUE.equals(state.get("hookInstalled")) && number(state.get("initializationCount")) == 1,
                 "Expected local-file rejection did not preserve selected-provider handoff");
@@ -530,6 +537,31 @@ public final class DrippyAcceptance {
                 && number(asset.get("readerOrIntegrityNanos")) >= 0
                 && number(asset.get("requestNanos")) >= 0 && number(asset.get("requestNanos")) < 1_500_000_000L,
                 "Malformed GIF did not fail through the normal decoder within its unchanged bound");
+    }
+
+    private static void verifyMissingEarlyFile(Map<?, ?> state) {
+        require(Boolean.TRUE.equals(state.get("handedOff")) && Boolean.TRUE.equals(state.get("failed"))
+                && Boolean.TRUE.equals(state.get("hookInstalled")) && number(state.get("initializationCount")) == 1,
+                "Missing local file did not preserve selected-provider handoff");
+        require("ci/user-early.gif".equals(state.get("failureReference"))
+                && "NoSuchFileException".equals(state.get("failureType"))
+                && !Files.exists(config.resolve("themenuworks/assets/ci/user-early.gif"), java.nio.file.LinkOption.NOFOLLOW_LINKS),
+                "Expected configured animation file is not genuinely absent");
+        require(number(state.get("nativeEarlyFrames")) >= 3 && number(state.get("customEarlyFrames")) == 0
+                && number(state.get("customHandoffFrames")) == 0 && number(state.get("firstCustomEpochMillis")) == 0,
+                "Missing-file fallback drew custom or stale early frames");
+        for (String key : List.of("retainedBytes", "nativePixelBytes", "gpuBytes", "queuedAssetRequests")) {
+            require(number(state.get(key)) == 0, "Missing early file retained decoration resources: " + key);
+        }
+        Map<?, ?> resources = (Map<?, ?>) state.get("resourceLoad");
+        Map<?, ?> asset = (Map<?, ?>) resources.get("asset");
+        require("imageio".equals(asset.get("decoder")) && Boolean.TRUE.equals(asset.get("workerStarted"))
+                && Boolean.TRUE.equals(asset.get("deadlineIncludesQueue")) && number(asset.get("deadlineMillis")) == 1500
+                && "NoSuchFileException".equals(asset.get("status")) && "input-read".equals(asset.get("failureStage"))
+                && number(asset.get("inputReadNanos")) == -1 && number(asset.get("readerOrIntegrityNanos")) == -1
+                && number(asset.get("pixelsNanos")) == -1
+                && number(asset.get("requestNanos")) >= 0 && number(asset.get("requestNanos")) < 1_500_000_000L,
+                "Missing file did not fail at normal bounded input read before image decoding");
     }
 
     private static void verifySession(int id, boolean expectCustom) {

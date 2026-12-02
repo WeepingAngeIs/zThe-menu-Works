@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   verify:
-    if: github.event.repository.private == false && !contains(github.event.head_commit.message, '[drippy-control]') && !contains(github.event.head_commit.message, '[audio-control]') && !contains(github.event.head_commit.message, '[handoff-control]') && !contains(github.event.head_commit.message, '[native-input]') && !contains(github.event.head_commit.message, '[toolbar-fix]') && !contains(github.event.head_commit.message, '[loading-beta3]') && !contains(github.event.head_commit.message, '[bootstrap-asset]') && !contains(github.event.head_commit.message, '[user-early]') && !contains(github.event.head_commit.message, '[user-early-negative]')
+    if: github.event.repository.private == false && !contains(github.event.head_commit.message, '[drippy-control]') && !contains(github.event.head_commit.message, '[audio-control]') && !contains(github.event.head_commit.message, '[handoff-control]') && !contains(github.event.head_commit.message, '[native-input]') && !contains(github.event.head_commit.message, '[toolbar-fix]') && !contains(github.event.head_commit.message, '[loading-beta3]') && !contains(github.event.head_commit.message, '[bootstrap-asset]') && !contains(github.event.head_commit.message, '[user-early]') && !contains(github.event.head_commit.message, '[user-early-negative]') && !contains(github.event.head_commit.message, '[user-early-missing]')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -544,4 +544,48 @@ jobs:
         with:
           name: menu-works-user-early-negative-evidence-${{ github.run_id }}-${{ github.sha }}
           path: build/user-early-negative-evidence/
+          if-no-files-found: error
+  user_early_missing:
+    if: github.event.repository.private == false && contains(github.event.head_commit.message, '[user-early-missing]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+          cache-read-only: true
+      - name: Reuse exact beta.4 and complete original recovery evidence batch
+        uses: actions/download-artifact@v4
+        with:
+          name: menu-works-user-early-negative-evidence-46991138110-f48879d4b05a7c76f97444b85afe9d104860609e
+          run-id: 46991138110
+          github-token: ${{ github.token }}
+          path: build/reused-beta4-negative
+      - name: Compile disposable missing-file observer only
+        run: |
+          python3 -m py_compile tools/user_early_missing_control.py tools/user_early_negative_control.py tools/user_early_control.py tools/drippy_control.py
+          gradle --no-daemon drippyAcceptanceJar
+      - name: Existing approved virtual display and capture dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends xvfb xauth x11-utils imagemagick libgl1-mesa-dri libglx-mesa0
+      - name: One configured-file missing cold launch through native recovery and Quit
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          ALSOFT_DRIVERS: 'null'
+        run: timeout 600s xvfb-run -a -s '-screen 0 1920x1080x24' python3 tools/user_early_missing_control.py
+      - name: Consolidate original missing-file captures and unchanged prior batch
+        if: always()
+        run: python3 tools/user_early_missing_control.py index
+      - name: One named exact-candidate missing-file evidence artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: menu-works-user-early-missing-evidence-${{ github.run_id }}-${{ github.sha }}
+          path: build/user-early-missing-evidence/
           if-no-files-found: error
