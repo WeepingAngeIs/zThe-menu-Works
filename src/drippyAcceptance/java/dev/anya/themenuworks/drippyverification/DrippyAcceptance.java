@@ -69,7 +69,7 @@ public final class DrippyAcceptance {
     private static volatile Object runtime, loadingService;
     private static Path output, config;
     private static String scenario, expectedProvider;
-    private static boolean productPresent, earlyMenuWorks, initialized, finished, coldOnly;
+    private static boolean productPresent, earlyMenuWorks, initialized, finished, coldOnly, expectUserEarlyFailure;
     private static int stage;
     private static long ticks, stageTick, firstTickNanos;
     private static Screen renderedScreen;
@@ -143,6 +143,10 @@ public final class DrippyAcceptance {
         earlyMenuWorks = scenario.equals("menuworks-with-drippy");
         coldOnly = Boolean.getBoolean("themenuworks.drippy.coldOnly");
         require(!coldOnly || earlyMenuWorks, "Cold-only observation requires the existing provider-competition fixture");
+        expectUserEarlyFailure = Boolean.getBoolean("themenuworks.drippy.expectUserEarlyFailure");
+        require(!expectUserEarlyFailure || coldOnly && earlyMenuWorks
+                && "ci/user-early.gif".equals(System.getProperty("themenuworks.drippy.userEarlyAsset")),
+                "Expected early rejection requires the explicit local-file cold fixture");
         expectedProvider = required("themenuworks.drippy.expectedProvider");
         require(expectedProvider.equals(earlyMenuWorks ? "menuworks_early" : "drippy_early_window"), "Scenario/provider expectation mismatch");
         Path workspace = Path.of(System.getenv("GITHUB_WORKSPACE")).toRealPath();
@@ -154,6 +158,7 @@ public final class DrippyAcceptance {
         REPORT.put("execution", "Hosted production forgeclient; unchanged original dependency JARs; optional exact SHA-pinned Menu Works JAR; separate CI observer only");
         REPORT.put("captureBoundary", CAPTURE_BOUNDARY);
         REPORT.put("coldOnly", coldOnly);
+        REPORT.put("expectedUserEarlyFailure", expectUserEarlyFailure);
         REPORT.put("runId", System.getenv("GITHUB_RUN_ID"));
         REPORT.put("harnessCommit", System.getenv("GITHUB_SHA"));
         REPORT.put("checks", CHECKS); REPORT.put("captures", CAPTURES);
@@ -401,13 +406,17 @@ public final class DrippyAcceptance {
                     Object raw = selected.get("providerDiagnostics");
                     require(raw instanceof Map<?, ?>, "Actual selected provider has no handoff diagnostics");
                     Map<?, ?> state = (Map<?, ?>) raw;
-                    require(Boolean.TRUE.equals(state.get("handedOff")) && !Boolean.TRUE.equals(state.get("failed"))
+                    if (expectUserEarlyFailure) verifyRejectedEarlyFile(state);
+                    else require(Boolean.TRUE.equals(state.get("handedOff")) && !Boolean.TRUE.equals(state.get("failed"))
                             && number(state.get("customEarlyFrames")) >= 3,
                             "Menu Works early provider did not render and complete handoff");
                     REPORT.put("providerAfterCold", selected);
                     REPORT.put("loadingLayoutSha256", loadingLayoutBefore);
                     REPORT.put("resourceReloadRequested", false);
-                    check("early-provider-handoff", "Exact selected Menu Works provider retained its identity and completed handoff to visible cold loading and the native/Fancy title; all original dependency JARs remain installed");
+                    check(expectUserEarlyFailure ? "early-native-fallback-handoff" : "early-provider-handoff",
+                            expectUserEarlyFailure
+                                    ? "Normal decoder rejected the malformed local GIF; zero custom early/handoff frames or retained decoration; actual native early frames continued and handed off to visible later loading and native/Fancy title"
+                                    : "Exact selected Menu Works provider retained its identity and completed handoff to visible cold loading and the native/Fancy title; all original dependency JARs remain installed");
                     finished = true;
                     pressTranslated("menu.quit");
                     check("native-quit", "Invoked the existing native Quit callback after cold observation; no new pointer or editor test");
@@ -490,6 +499,30 @@ public final class DrippyAcceptance {
                 writeReport(); System.out.println("[MenuWorksDrippyAcceptance] PASS " + scenario);
             }
         } catch (Throwable failure) { fail(failure); }
+    }
+
+    private static void verifyRejectedEarlyFile(Map<?, ?> state) {
+        require(Boolean.TRUE.equals(state.get("handedOff")) && Boolean.TRUE.equals(state.get("failed"))
+                && Boolean.TRUE.equals(state.get("hookInstalled")) && number(state.get("initializationCount")) == 1,
+                "Expected local-file rejection did not preserve selected-provider handoff");
+        require("ci/user-early.gif".equals(state.get("failureReference"))
+                && Set.of("IOException", "IIOException", "EOFException").contains(state.get("failureType")),
+                "Early failure was not malformed local GIF rejection");
+        require(number(state.get("nativeEarlyFrames")) >= 3 && number(state.get("customEarlyFrames")) == 0
+                && number(state.get("customHandoffFrames")) == 0 && number(state.get("firstCustomEpochMillis")) == 0,
+                "Expected native fallback drew custom or stale early frames");
+        for (String key : List.of("retainedBytes", "nativePixelBytes", "gpuBytes", "queuedAssetRequests")) {
+            require(number(state.get(key)) == 0, "Failed early decoration retained resources: " + key);
+        }
+        Map<?, ?> resources = (Map<?, ?>) state.get("resourceLoad");
+        Map<?, ?> asset = (Map<?, ?>) resources.get("asset");
+        require("imageio".equals(asset.get("decoder")) && Boolean.TRUE.equals(asset.get("workerStarted"))
+                && Boolean.TRUE.equals(asset.get("deadlineIncludesQueue")) && number(asset.get("deadlineMillis")) == 1500
+                && Set.of("IOException", "IIOException", "EOFException").contains(asset.get("status"))
+                && String.valueOf(asset.get("failureStage")).startsWith("imageio-")
+                && number(asset.get("readerOrIntegrityNanos")) >= 0
+                && number(asset.get("requestNanos")) >= 0 && number(asset.get("requestNanos")) < 1_500_000_000L,
+                "Malformed GIF did not fail through the normal decoder within its unchanged bound");
     }
 
     private static void verifySession(int id, boolean expectCustom) {

@@ -766,7 +766,8 @@ def terminate(process: subprocess.Popen) -> None:
 def launch(scenario: str, manifests: list[dict], libraries: list[str], assets: Path, asset_index: str,
            product: Path, dependencies: list[Path], fixtures: list[Path], *,
            loading_layout: Path | None = None, cold_only: bool = False,
-           bootstrap_layout: Path | None = None, bootstrap_asset: Path | None = None) -> dict:
+           bootstrap_layout: Path | None = None, bootstrap_asset: Path | None = None,
+           expect_bootstrap_failure: bool = False) -> dict:
     if cold_only and scenario != "menuworks-with-drippy":
         raise ValueError("Cold-only observation is restricted to the approved provider-competition case")
     if bootstrap_layout is not None or bootstrap_asset is not None:
@@ -775,6 +776,8 @@ def launch(scenario: str, manifests: list[dict], libraries: list[str], assets: P
         for source, cap in ((bootstrap_layout, 65536), (bootstrap_asset, 65536)):
             if not safe(source).is_file() or source.stat().st_size > cap:
                 raise ValueError("Local early fixture is missing or exceeds its bound")
+    if expect_bootstrap_failure and bootstrap_layout is None:
+        raise ValueError("Expected early rejection requires the explicit local-file cold fixture")
     game, evidence, title = prepare(scenario, product, dependencies, fixtures, loading_layout)
     if bootstrap_layout is not None:
         target = game / "config/themenuworks"
@@ -810,6 +813,8 @@ def launch(scenario: str, manifests: list[dict], libraries: list[str], assets: P
         command += ["-Dthemenuworks.drippy.coldOnly=true"]
     if bootstrap_layout is not None:
         command += ["-Dthemenuworks.drippy.userEarlyAsset=ci/user-early.gif"]
+    if expect_bootstrap_failure:
+        command += ["-Dthemenuworks.drippy.expectUserEarlyFailure=true"]
     command += launcher.arguments(manifests, "jvm", values) + [main_class] + game_args
     environment = dict(os.environ)
     for name in ("MOD_CLASSES", "MOD_FOLDERS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS"):
@@ -826,6 +831,7 @@ def launch(scenario: str, manifests: list[dict], libraries: list[str], assets: P
                           if bootstrap_layout is not None else "Menu Works selected with the complete original Drippy stack still installed; original built-in fixture"
                           if selected_menuworks else "Original Drippy 3.1.5 early renderer using explicitly labelled original procedural CI assets"),
                 "userEarlyAsset": "ci/user-early.gif" if bootstrap_layout is not None else None,
+                "expectedUserEarlyFailure": expect_bootstrap_failure,
                 "artificialClientPause": False, "coldOnly": cold_only, "attempts": 0, "phaseRacesRejected": 0,
                 "peakObservedResidentKiB": 0, "memoryScope": "Whole client JVM sampled RSS; not mod-only memory",
                 "startedUtc": utc()}
