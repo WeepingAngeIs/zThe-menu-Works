@@ -159,3 +159,8 @@ Windows/DPI, and full FancyMenu/Drippy parity remain outside this check. Native
 Quit was exercised through its actual button callback, not a new pointer test.
 No loading mod is recommended for removal. No product fix was needed, and no
 TEST/live/PC launch, merge, release or deployment occurred.
+
+The separate exact-beta.4 configured-file-missing cold case subsequently passed
+in [46994092636](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/46994092636);
+its own evidence and limits are recorded in [USER_EARLY_MISSING.md](USER_EARLY_MISSING.md).
+That follow-up does not rerun or relabel the malformed-GIF evidence above.
