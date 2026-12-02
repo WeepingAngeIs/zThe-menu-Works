@@ -37,6 +37,18 @@ not compile or test the mod.
 No open-source artwork licence is inferred. In particular, the project does not
 apply the MIT designation from the user's separate Jail project to this fixture.
 
+## Prepared bootstrap copy of the original orbit
+
+The hosted build derives `assets/themenuworks/demo/orbit.frames` from the exact
+GIF SHA-256 above. This bounded binary stores the same 128-by-128 ARGB pixels,
+12 frame delays and loop count; its source and payload hashes are checked.
+`src/assetPreparation/java/dev/anya/themenuworks/assets/PrepareBuiltinFrames.java`
+compares every generated pixel and delay before packaging. This is an alternate
+encoding of the same original artwork, with the same ownership and rights, not a
+new image or a copied third-party asset. The bootstrap uses it to avoid ImageIO
+initialization during launch. The original GIF and later-phase appearance remain
+unchanged. The preparation helper is not shipped.
+
 ## Original loading text glyphs
 
 `LoadingVisuals.java` contains original code-authored 5-by-7 geometric letter,

@@ -20,6 +20,11 @@ neoForge {
     mods { themenuworks { sourceSet sourceSets.main } }
 }
 sourceSets {
+    assetPreparation {
+        // Hosted build helper only. No helper or ImageIO cache writer is shipped.
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+    }
     bootstrap {
         // The pinned NeoForge classpath supplies FML 4.0.44, earlydisplay, Gson
         // and LWJGL. None of those dependencies is copied into our distribution.
@@ -61,6 +66,28 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 test { useJUnitPlatform(); testLogging { events 'passed', 'skipped', 'failed' } }
+def preparedBuiltinDirectory = layout.buildDirectory.dir('generated/bootstrap-assets')
+tasks.register('prepareBuiltinFrames', JavaExec) {
+    group = 'build'
+    description = 'Prepares the exact original GIF pixels for bounded bootstrap use on hosted CI.'
+    dependsOn tasks.named('assetPreparationClasses')
+    classpath = sourceSets.assetPreparation.runtimeClasspath
+    mainClass = 'dev.anya.themenuworks.assets.PrepareBuiltinFrames'
+    args project.file('src/main/resources/assets/themenuworks/demo/orbit.gif').absolutePath,
+            preparedBuiltinDirectory.get().file('assets/themenuworks/demo/orbit.frames').asFile.absolutePath,
+            layout.buildDirectory.file('bootstrap-asset-preparation.json').get().asFile.absolutePath
+    inputs.file('src/main/resources/assets/themenuworks/demo/orbit.gif')
+    outputs.dir(preparedBuiltinDirectory)
+    outputs.file(layout.buildDirectory.file('bootstrap-asset-preparation.json'))
+}
+tasks.named('processBootstrapResources') {
+    dependsOn tasks.named('prepareBuiltinFrames')
+    from(preparedBuiltinDirectory)
+}
+tasks.named('test') {
+    dependsOn tasks.named('prepareBuiltinFrames')
+    classpath += files(preparedBuiltinDirectory)
+}
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 processResources { inputs.property('version', version); filesMatching('META-INF/neoforge.mods.toml') { expand(version: version) } }
 tasks.named('processAcceptanceResources') {

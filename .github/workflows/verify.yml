@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   verify:
-    if: github.event.repository.private == false && !contains(github.event.head_commit.message, '[drippy-control]') && !contains(github.event.head_commit.message, '[audio-control]') && !contains(github.event.head_commit.message, '[handoff-control]') && !contains(github.event.head_commit.message, '[native-input]') && !contains(github.event.head_commit.message, '[toolbar-fix]') && !contains(github.event.head_commit.message, '[loading-beta3]')
+    if: github.event.repository.private == false && !contains(github.event.head_commit.message, '[drippy-control]') && !contains(github.event.head_commit.message, '[audio-control]') && !contains(github.event.head_commit.message, '[handoff-control]') && !contains(github.event.head_commit.message, '[native-input]') && !contains(github.event.head_commit.message, '[toolbar-fix]') && !contains(github.event.head_commit.message, '[loading-beta3]') && !contains(github.event.head_commit.message, '[bootstrap-asset]')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -411,4 +411,49 @@ jobs:
         with:
           name: menu-works-loading-beta3-evidence-${{ github.run_id }}-${{ github.sha }}
           path: build/loading-beta3-evidence/
+          if-no-files-found: error
+  bootstrap_asset:
+    if: github.event.repository.private == false && contains(github.event.head_commit.message, '[bootstrap-asset]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+          cache-read-only: false
+      - name: Reuse failed beta.3 diagnostics and original green batch without repeating them
+        uses: actions/download-artifact@v4
+        with:
+          name: menu-works-loading-beta3-evidence-46957834312-a112306c71455931d0756318f74f2b5d7b225506
+          run-id: 46957834312
+          github-token: ${{ github.token }}
+          path: build/reused-beta3-loading
+      - name: Build bounded asset fix and run focused decoder checks only
+        run: |
+          python3 -m py_compile tools/bootstrap_asset_control.py tools/drippy_control.py tools/verify_package.py
+          gradle --no-daemon distributionJar drippyAcceptanceJar test --tests dev.anya.themenuworks.assets.AssetLoaderTest --tests dev.anya.themenuworks.assets.PreparedBuiltinTest
+          python3 tools/verify_package.py
+      - name: Existing virtual display and original early-capture dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends xvfb xauth x11-utils imagemagick libgl1-mesa-dri libglx-mesa0
+      - name: One exact-candidate cold launch after asset and unchanged-client byte gates
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          ALSOFT_DRIVERS: 'null'
+        run: timeout 600s xvfb-run -a -s '-screen 0 1920x1080x24' python3 tools/bootstrap_asset_control.py
+      - name: Consolidate original current evidence and untouched prior batch
+        if: always()
+        run: python3 tools/bootstrap_asset_control.py index
+      - name: One named bounded-bootstrap evidence artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: menu-works-bootstrap-asset-evidence-${{ github.run_id }}-${{ github.sha }}
+          path: build/bootstrap-asset-evidence/
           if-no-files-found: error

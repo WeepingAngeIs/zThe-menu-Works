@@ -447,6 +447,7 @@ public final class BootstrapWindow extends DisplayWindow {
         result.put("maxRenderNanos", maxRenderNanos);
         result.put("retainedBytes", resources == null ? 0 : resources.retainedBytes());
         result.put("queuedAssetRequests", resources == null ? 0 : resources.queuedRequests());
+        result.put("resourceLoad", resources == null ? Map.of() : resources.diagnostics());
         BootstrapRenderer activeRenderer = renderer;
         result.put("nativePixelBytes", activeRenderer == null ? 0 : activeRenderer.nativePixelBytes());
         result.put("gpuBytes", activeRenderer == null ? 0 : activeRenderer.gpuBytes());

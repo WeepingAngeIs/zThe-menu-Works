@@ -542,7 +542,7 @@ public final class DrippyAcceptance {
             String expectedHash = required("themenuworks.expectedSha256");
             require(expectedHash.matches("[0-9a-f]{64}"), "Expected product SHA-256 is not 64 lowercase hexadecimal digits");
             String expectedVersion = required("themenuworks.expectedVersion");
-            require(Set.of("0.3.0-beta.1", "0.3.0-beta.2", "0.3.0-beta.3").contains(expectedVersion), "Unexpected requested Menu Works version: " + expectedVersion);
+            require(Set.of("0.3.0-beta.1", "0.3.0-beta.2", "0.3.0-beta.3", "0.3.0-beta.4").contains(expectedVersion), "Unexpected requested Menu Works version: " + expectedVersion);
             String productVersion = ModList.get().getModContainerById("themenuworks").orElseThrow().getModInfo().getVersion().toString();
             require(productVersion.equals(expectedVersion), "Unexpected Menu Works product version: " + productVersion);
             versions.put("themenuworks", productVersion);

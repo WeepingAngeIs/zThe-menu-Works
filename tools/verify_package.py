@@ -45,6 +45,7 @@ with zipfile.ZipFile(product) as outer:
         inner_packages = {str(Path(name).parent) for name in inner_names if name.endswith(".class")}
         assert not (outer_packages & inner_packages), "Split packages across loader layers"
         for name in names | inner_names:
+            assert "PrepareBuiltinFrames" not in name, "Build-only asset preparation helper leaked into product"
             assert not any(marker in name for marker in ("ClientSmoke", "LoadingSmoke", "verification/", "themenuworks_acceptance")), "Test observer leaked into product"
             assert not name.lower().endswith((".ogg", ".mp3", ".mp4", ".wav")), "Unexpected playback or media asset"
             assert "drippy" not in name.lower(), "Third-party component was bundled"

@@ -26,12 +26,18 @@ final class BootstrapResources implements AutoCloseable {
     private volatile Layout layout;
     private volatile String message = "Reading bootstrap layout";
     private volatile String failureReference = "bootstrap-layout.json";
+    private final long startedNanos = System.nanoTime();
+    private volatile long layoutStartedNanos, layoutFinishedNanos, finishedNanos;
     final CompletableFuture<Void> ready;
 
     BootstrapResources(Path directory, Executor executor) {
-        loader = new AssetLoader(directory.resolve("assets"));
+        loader = AssetLoader.forBootstrap(directory.resolve("assets"));
         CompletableFuture<LayoutIO.LoadResult> configuration = CompletableFuture.supplyAsync(
-                () -> new LayoutIO(directory, Phase.BOOTSTRAP).load(), executor).orTimeout(2, TimeUnit.SECONDS);
+                () -> {
+                    layoutStartedNanos = System.nanoTime();
+                    try { return new LayoutIO(directory, Phase.BOOTSTRAP).load(); }
+                    finally { layoutFinishedNanos = System.nanoTime(); }
+                }, executor).orTimeout(2, TimeUnit.SECONDS);
         ready = configuration.thenCompose(result -> {
             message = result.message();
             if (!result.valid()) {
@@ -54,6 +60,7 @@ final class BootstrapResources implements AutoCloseable {
             return sequence;
         }).orTimeout(8, TimeUnit.SECONDS);
         ready.whenComplete((ignored, failure) -> {
+            finishedNanos = System.nanoTime();
             if (failure != null) close();
         });
     }
@@ -75,6 +82,13 @@ final class BootstrapResources implements AutoCloseable {
     String failureReference() { return failureReference; }
     long retainedBytes() { return loader.retainedBytes(); }
     int queuedRequests() { return loader.queuedRequests(); }
+    Map<String, Object> diagnostics() {
+        return Map.of("layoutQueueNanos", layoutStartedNanos == 0 ? -1 : layoutStartedNanos - startedNanos,
+                "layoutWorkNanos", layoutFinishedNanos == 0 ? -1 : layoutFinishedNanos - layoutStartedNanos,
+                "transactionNanos", finishedNanos == 0 ? -1 : finishedNanos - startedNanos,
+                "layoutDeadlineMillis", 2000, "transactionDeadlineMillis", 8000,
+                "asset", loader.diagnostics());
+    }
 
     synchronized Map<String, DecodedAsset> assets() {
         if (closed || !ready.isDone() || ready.isCompletedExceptionally() || ready.isCancelled()) {

@@ -19,10 +19,16 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.ByteBuffer;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
@@ -65,15 +71,19 @@ public final class AssetLoader implements AutoCloseable {
 
     private static final String BUILTIN_REF = "builtin:orbit.gif";
     private static final String BUILTIN_RESOURCE = "/assets/themenuworks/demo/orbit.gif";
+    private static final String PREPARED_RESOURCE = "/assets/themenuworks/demo/orbit.frames";
+    private static final String BUILTIN_SHA256 = "e8c469b4e30336b3240b3e46431486f80d509c8ac532a823b893a17c218c6eed";
     private final Path assetsRoot;
     private final Limits limits;
     private final BuiltinSource builtinSource;
+    private final boolean preparedBuiltin;
     private final ThreadPoolExecutor worker;
     private final ScheduledThreadPoolExecutor timer;
     private final AtomicBoolean closed = new AtomicBoolean();
     private final AtomicLong retainedBytes = new AtomicLong();
     private final ConcurrentHashMap<CompletableFuture<DecodedAsset>, FutureTask<Void>> requests = new ConcurrentHashMap<>();
     private final Set<DecodedAsset> liveAssets = ConcurrentHashMap.newKeySet();
+    private volatile LoadTrace lastLoad;
 
     public AssetLoader(Path assetsRoot) { this(assetsRoot, Limits.defaults()); }
 
@@ -81,14 +91,25 @@ public final class AssetLoader implements AutoCloseable {
         this(assetsRoot, limits, () -> AssetLoader.class.getResourceAsStream(BUILTIN_RESOURCE));
     }
 
+    /** Only the shipped bootstrap fixture uses prepared pixels; user files and later phases keep ImageIO. */
+    public static AssetLoader forBootstrap(Path assetsRoot) {
+        return new AssetLoader(assetsRoot, Limits.defaults(),
+                () -> AssetLoader.class.getResourceAsStream(PREPARED_RESOURCE), true);
+    }
+
     @FunctionalInterface
     interface BuiltinSource { InputStream open() throws IOException; }
 
     // Package-private injection lets hosted tests prove real deadline/cancellation behavior.
     AssetLoader(Path assetsRoot, Limits limits, BuiltinSource builtinSource) {
+        this(assetsRoot, limits, builtinSource, false);
+    }
+
+    AssetLoader(Path assetsRoot, Limits limits, BuiltinSource builtinSource, boolean preparedBuiltin) {
         this.assetsRoot = assetsRoot.toAbsolutePath().normalize();
         this.limits = limits;
         this.builtinSource = builtinSource;
+        this.preparedBuiltin = preparedBuiltin;
         this.worker = new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS,
                 new ArrayBlockingQueue<>(limits.maxQueued()), runnable -> {
                     Thread thread = new Thread(runnable, "The Menu Works asset decoder");
@@ -107,20 +128,35 @@ public final class AssetLoader implements AutoCloseable {
     public long retainedBytes() { return retainedBytes.get(); }
     public int queuedRequests() { return worker.getQueue().size(); }
 
+    /** One bounded, path-free timing record; no histories, thread stacks or user data are retained. */
+    public Map<String, Object> diagnostics() {
+        LoadTrace trace = lastLoad;
+        return trace == null ? Map.of("status", "NOT_REQUESTED") : trace.snapshot();
+    }
+
     public CompletableFuture<DecodedAsset> load(String reference) {
         CompletableFuture<DecodedAsset> result = new CompletableFuture<>();
+        LoadTrace trace = new LoadTrace(preparedBuiltin && BUILTIN_REF.equals(reference)
+                ? "prepared-shipped-orbit" : "imageio", limits.timeoutMillis());
+        lastLoad = trace;
+        result.whenComplete((value, failure) -> trace.complete(failure));
         if (closed.get()) {
             result.completeExceptionally(new IOException("Asset loader has been closed"));
             return result;
         }
-        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limits.timeoutMillis());
+        long deadline = trace.submittedNanos + TimeUnit.MILLISECONDS.toNanos(limits.timeoutMillis());
         FutureTask<Void> task = new FutureTask<>(() -> {
+            trace.workerStartedNanos = System.nanoTime();
             try {
-                DecodedAsset decoded = decode(reference, deadline);
+                DecodedAsset decoded = decode(reference, deadline, trace);
+                trace.pixelsFinishedNanos = System.nanoTime();
+                trace.stage = "decoded";
                 if (closed.get() || !result.complete(decoded)) decoded.close();
             } catch (Throwable failure) {
                 // Even an ImageIO provider error must leave a usable vanilla title screen.
                 result.completeExceptionally(failure);
+            } finally {
+                trace.workerFinishedNanos = System.nanoTime();
             }
             return null;
         });
@@ -149,7 +185,8 @@ public final class AssetLoader implements AutoCloseable {
         return result;
     }
 
-    private DecodedAsset decode(String reference, long deadline) throws IOException, TimeoutException {
+    private DecodedAsset decode(String reference, long deadline, LoadTrace trace) throws IOException, TimeoutException {
+        trace.stage = "input-read";
         checkDeadline(deadline);
         byte[] encoded;
         if (BUILTIN_REF.equals(reference)) {
@@ -164,8 +201,11 @@ public final class AssetLoader implements AutoCloseable {
                 encoded = readBounded(input, deadline);
             }
         }
+        trace.readFinishedNanos = System.nanoTime();
         checkDeadline(deadline);
+        if (preparedBuiltin && BUILTIN_REF.equals(reference)) return decodePrepared(encoded, deadline, trace);
         if (encoded.length < 6) throw new IOException("Asset is empty or corrupt");
+        trace.stage = "imageio-reader-discovery";
         try (ByteArrayImageInput input = new ByteArrayImageInput(encoded)) {
             Iterator<ImageReader> readers = ImageIO.getImageReaders(input);
             if (!readers.hasNext()) throw new IOException("Unsupported or corrupt image; use PNG, JPEG or GIF");
@@ -177,11 +217,95 @@ public final class AssetLoader implements AutoCloseable {
                 }
                 reader.setInput(input, false, false);
                 reader.addIIOReadProgressListener(new DeadlineListener(reader, deadline));
+                trace.readerSelectedNanos = System.nanoTime();
+                trace.stage = "imageio-pixels-and-compositing";
                 return format.equals("gif") ? decodeGif(reader, deadline) : decodeStatic(reader, deadline);
             } finally {
                 reader.dispose();
             }
         }
+    }
+
+    /** Fixed build-derived format, never a user-file extension or a general decoder bypass. */
+    private DecodedAsset decodePrepared(byte[] encoded, long deadline, LoadTrace trace) throws IOException, TimeoutException {
+        trace.stage = "prepared-integrity-and-header";
+        // magic, exact GIF SHA-256, payload SHA-256, then width/height/count/passes and frames.
+        if (encoded.length < 84) throw new IOException("Prepared demonstration asset is truncated");
+        ByteBuffer input = ByteBuffer.wrap(encoded);
+        if (input.getInt() != 0x4d574f31) throw new IOException("Prepared demonstration format differs");
+        byte[] sourceHash = new byte[32], payloadHash = new byte[32];
+        input.get(sourceHash).get(payloadHash);
+        if (!HexFormat.of().formatHex(sourceHash).equals(BUILTIN_SHA256)) {
+            throw new IOException("Prepared demonstration source differs");
+        }
+        try {
+            MessageDigest sha = MessageDigest.getInstance("SHA-256");
+            sha.update(encoded, 68, encoded.length - 68);
+            if (!MessageDigest.isEqual(payloadHash, sha.digest())) throw new IOException("Prepared demonstration checksum differs");
+        } catch (NoSuchAlgorithmException unavailable) {
+            throw new IOException("Prepared demonstration integrity check unavailable", unavailable);
+        }
+        checkDeadline(deadline);
+        int width = input.getInt(), height = input.getInt(), count = input.getInt(), passes = input.getInt();
+        long frameBytes = validateDimensions(width, height, limits.maxGifDimension());
+        if (count < 1 || count > limits.maxFrames() || passes < 0
+                || frameBytes * count > limits.maxDecodedBytes()
+                || 84L + (frameBytes + 4) * count != encoded.length) {
+            throw new IOException("Prepared demonstration exceeds limits or has inconsistent frames");
+        }
+        long reserved = frameBytes * count;
+        reserve(reserved);
+        boolean transferred = false;
+        try {
+            trace.readerSelectedNanos = System.nanoTime();
+            trace.stage = "prepared-pixels";
+            List<DecodedAsset.Frame> frames = new ArrayList<>(count);
+            for (int index = 0; index < count; index++) {
+                checkDeadline(deadline);
+                int delay = input.getInt();
+                if (delay < 20 || delay > 60_000) throw new IOException("Prepared frame delay is invalid");
+                int[] pixels = new int[width * height];
+                input.asIntBuffer().get(pixels);
+                input.position(input.position() + pixels.length * 4);
+                frames.add(new DecodedAsset.Frame(pixels, delay));
+            }
+            checkDeadline(deadline);
+            DecodedAsset result = owned(width, height, frames, passes, reserved);
+            transferred = true;
+            return result;
+        } finally {
+            if (!transferred) retainedBytes.addAndGet(-reserved);
+        }
+    }
+
+    private static final class LoadTrace {
+        final String decoder;
+        final long deadlineMillis, submittedNanos = System.nanoTime();
+        volatile long workerStartedNanos, readFinishedNanos, readerSelectedNanos, pixelsFinishedNanos,
+                workerFinishedNanos, completedNanos;
+        volatile String stage = "queued", status = "PENDING", failureStage = "";
+        LoadTrace(String decoder, long deadlineMillis) { this.decoder = decoder; this.deadlineMillis = deadlineMillis; }
+        void complete(Throwable failure) {
+            failureStage = failure == null ? "" : stage;
+            status = failure == null ? "SUCCESS" : failure.getClass().getSimpleName();
+            completedNanos = System.nanoTime();
+        }
+        Map<String, Object> snapshot() {
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("decoder", decoder); result.put("status", status);
+            result.put("stage", stage); result.put("failureStage", failureStage);
+            result.put("deadlineMillis", deadlineMillis);
+            result.put("deadlineIncludesQueue", true);
+            result.put("workerStarted", workerStartedNanos != 0);
+            result.put("queueNanos", span(submittedNanos, workerStartedNanos));
+            result.put("inputReadNanos", span(workerStartedNanos, readFinishedNanos));
+            result.put("readerOrIntegrityNanos", span(readFinishedNanos, readerSelectedNanos));
+            result.put("pixelsNanos", span(readerSelectedNanos, pixelsFinishedNanos));
+            result.put("workerNanos", span(workerStartedNanos, workerFinishedNanos));
+            result.put("requestNanos", span(submittedNanos, completedNanos));
+            return Map.copyOf(result);
+        }
+        private static long span(long from, long to) { return from == 0 || to == 0 ? -1 : Math.max(0, to - from); }
     }
 
     /** Canonical containment rejects traversal, URIs, absolute paths and symlink escapes. */
