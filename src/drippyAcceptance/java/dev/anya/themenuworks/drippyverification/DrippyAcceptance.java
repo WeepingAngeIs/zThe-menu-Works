@@ -12,6 +12,7 @@ import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.screens.ConfirmScreen;
+import net.minecraft.client.gui.screens.LoadingOverlay;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.network.chat.contents.TranslatableContents;
@@ -57,6 +58,7 @@ public final class DrippyAcceptance {
     private static final String WORKS_PROVIDER = "dev.anya.themenuworks.bootstrap.BootstrapWindow";
     private static final String WORKS_TITLE = "dev.anya.themenuworks.client.WorksTitleScreen";
     private static final String EDITOR = "dev.anya.themenuworks.client.EditorScreen";
+    private static final String CAPTURE_BOUNDARY = "GameRenderer outer Overlay.render returned; GuiGraphics.flush before main render-target read";
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Map<String, Object> REPORT = new LinkedHashMap<>();
     private static final List<Map<String, Object>> CHECKS = new ArrayList<>();
@@ -87,8 +89,10 @@ public final class DrippyAcceptance {
         final String overlayClass;
         int frames, preTickFrames, doneFrames, beforeDoneFrames;
         int productSamples, productCustomFrames, productCustomBeforeDone;
+        int productSamplesBeforeFrame, productCallbacksThisFrame, framesWithFreshProductCallback;
         int finiteRawProgressFrames, outOfRangeRawProgressFrames, nonFiniteRawProgressFrames, droppedRawProgressSamples;
-        boolean productCustomThisFrame, productPixelProof;
+        boolean renderInProgress, productCallbackFresh, productCustomThisFrame, productPixelProof;
+        ReloadInstance actualReload;
         float minProgress = 1, maxProgress;
         Float minRawProgress, maxRawProgress;
         Object lastRawProgress;
@@ -99,6 +103,7 @@ public final class DrippyAcceptance {
         Map<String, Object> report() {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("sessionId", id); row.put("overlayClass", overlayClass);
+            row.put("captureBoundary", CAPTURE_BOUNDARY);
             row.put("frames", frames); row.put("preTickFrames", preTickFrames);
             row.put("doneFrames", doneFrames); row.put("beforeDoneFrames", beforeDoneFrames);
             row.put("minRawActualProgress", minRawProgress); row.put("maxRawActualProgress", maxRawProgress);
@@ -112,6 +117,11 @@ public final class DrippyAcceptance {
             row.put("progressSource", "ReloadInstance.getActualProgress()");
             row.put("displayNormalization", "Observation only: clamp finite raw progress to [0,1]; not the native renderer's separately smoothed value");
             row.put("menuWorksObserverSamples", productSamples);
+            row.put("framesWithFreshProductCallback", framesWithFreshProductCallback);
+            row.put("productCallbackFresh", productCallbackFresh);
+            row.put("productCallbacksThisFrame", productCallbacksThisFrame);
+            row.put("productSamplesBeforeFrame", productSamplesBeforeFrame);
+            row.put("productSamplesAfterFrame", productSamples);
             row.put("menuWorksCustomFrames", productCustomFrames);
             row.put("menuWorksCustomFramesBeforeDone", productCustomBeforeDone);
             row.put("menuWorksVisiblePixelProof", productPixelProof);
@@ -135,6 +145,7 @@ public final class DrippyAcceptance {
         config = Minecraft.getInstance().gameDirectory.toPath().resolve("config");
         REPORT.put("scenario", scenario); REPORT.put("startedUtc", Instant.now().toString());
         REPORT.put("execution", "Hosted production forgeclient; unchanged original dependency JARs; optional byte-exact prior Menu Works JAR; separate CI observer only");
+        REPORT.put("captureBoundary", CAPTURE_BOUNDARY);
         REPORT.put("checks", CHECKS); REPORT.put("captures", CAPTURES);
         REPORT.put("expectedProvider", expectedProvider); REPORT.put("processId", ProcessHandle.current().pid());
         verifyIdentity();
@@ -178,23 +189,49 @@ public final class DrippyAcceptance {
         try {
             Session session = session(overlay);
             session.productSamples++;
-            session.productCustomThisFrame = custom;
-            if (custom) session.productCustomFrames++;
-            if (custom && !done) session.productCustomBeforeDone++;
+            if (session.renderInProgress) {
+                session.productCallbacksThisFrame++;
+                session.productCustomThisFrame = custom;
+            }
             session.productDiagnostics = diagnostics(service);
             require(Float.isFinite(progress) && progress >= 0 && progress <= 1, "Product callback reported invalid actual progress");
         } catch (Throwable error) { observerFailure = error; }
     }
 
-    /** Called at the final LoadingOverlay tail; no drawing or lifecycle is supplied. */
-    public static void observeNative(Object overlay, GuiGraphics graphics, ReloadInstance actualReload) {
-        if (!initialized || finished) return;
+    /** Opens a passive observation bracket around the actual outer overlay call. */
+    public static boolean beforeOverlayRender(LoadingOverlay overlay) {
+        if (!initialized || finished || observerFailure != null) return false;
         try {
+            if (Minecraft.getInstance().getOverlay() != overlay) return false;
+            Session session = session(overlay);
+            require(!session.renderInProgress, "Overlapping outer overlay observations");
+            if (session.actualReload == null) session.actualReload = (ReloadInstance) field(LoadingOverlay.class, "reload").get(overlay);
+            session.productSamplesBeforeFrame = session.productSamples;
+            session.productCallbacksThisFrame = 0;
+            session.productCallbackFresh = false;
+            session.productCustomThisFrame = false;
+            session.renderInProgress = true;
+            return true;
+        } catch (Throwable error) { observerFailure = error; return false; }
+    }
+
+    /** Called after GameRenderer's overlay call returned, including all native/mod callbacks. */
+    public static void observeNative(LoadingOverlay overlay, GuiGraphics graphics) {
+        Session session = SESSION_BY_OVERLAY.get(overlay);
+        try {
+            if (!initialized || finished) return;
+            require(session != null && session.renderInProgress, "Missing outer overlay observation bracket");
             Minecraft mc = Minecraft.getInstance();
             if (mc.getOverlay() != overlay) return;
-            Session session = session(overlay);
             require(++session.frames <= 24000, "Loading frame observation bound exceeded");
             if (ticks == 0) session.preTickFrames++;
+            session.productCallbackFresh = session.productCallbacksThisFrame > 0
+                    && session.productSamples - session.productSamplesBeforeFrame == session.productCallbacksThisFrame;
+            if (productPresent) {
+                require(session.productCallbackFresh, "No fresh unchanged-product callback occurred within the current outer overlay render");
+                session.framesWithFreshProductCallback++;
+            }
+            ReloadInstance actualReload = session.actualReload;
             float rawProgress = actualReload.getActualProgress();
             boolean done = actualReload.isDone();
             recordRawProgress(session, rawProgress, done);
@@ -207,6 +244,12 @@ public final class DrippyAcceptance {
             session.minProgress = Math.min(session.minProgress, progress);
             session.maxProgress = Math.max(session.maxProgress, progress);
             if (done) session.doneFrames++; else session.beforeDoneFrames++;
+            // Count rendered frames, not nested native callbacks: a NeoForge
+            // wrapper may reach the product more than once in one outer call.
+            if (session.productCallbackFresh && session.productCustomThisFrame) {
+                session.productCustomFrames++;
+                if (!done) session.productCustomBeforeDone++;
+            }
             require(!actualReload.done().isCompletedExceptionally() && !actualReload.done().isCancelled(), "Native resource reload failed or was cancelled");
             String prefix = session.id == 1 ? "cold-resource" : "reload-resource-" + session.id;
             String suffix = session.frames == 1 ? "first" : session.frames == 3 ? "settled" : null;
@@ -217,6 +260,7 @@ public final class DrippyAcceptance {
                 session.productPixelProof = true;
             }
         } catch (Throwable error) { observerFailure = error; }
+        finally { if (session != null) session.renderInProgress = false; }
     }
 
     private static void recordRawProgress(Session session, float raw, boolean done) {
@@ -380,6 +424,7 @@ public final class DrippyAcceptance {
         if (id == 1) require(session.preTickFrames > 0, "Cold loading was not observed before client ticks");
         if (productPresent) {
             require(session.productSamples > 0, "No unchanged-product callback was observed for this loading session");
+            require(session.framesWithFreshProductCallback == session.frames, "A loading frame lacked a fresh product callback at the final capture boundary");
             require(!Boolean.TRUE.equals(session.productDiagnostics.get("failed")) && !Boolean.TRUE.equals(session.productDiagnostics.get("reloadUnsuccessful")), "Product loading reported failure");
         }
         if (expectCustom) require(session.productCustomBeforeDone >= 3 && session.productPixelProof, "Expected custom loading was not visibly established before actual completion");
@@ -460,6 +505,12 @@ public final class DrippyAcceptance {
         graphics.flush();
         Map<String, Object> capture = new LinkedHashMap<>();
         capture.put("file", name); capture.put("sessionId", session.id); capture.put("overlayClass", session.overlayClass);
+        capture.put("captureBoundary", CAPTURE_BOUNDARY);
+        capture.put("nativeFrame", session.frames);
+        capture.put("productCallbackFresh", session.productCallbackFresh);
+        capture.put("productCallbacksThisFrame", session.productCallbacksThisFrame);
+        capture.put("productSamplesBeforeFrame", session.productSamplesBeforeFrame);
+        capture.put("productSamplesAfterFrame", session.productSamples);
         capture.put("rawActualProgress", session.lastRawProgress);
         capture.put("clampedDisplayProgress", progress);
         capture.put("displayNormalization", "Observation only: clamp finite raw progress to [0,1]; native smoothing is not sampled");
