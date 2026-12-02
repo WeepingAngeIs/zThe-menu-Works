@@ -599,7 +599,8 @@ def create_fixtures() -> list[Path]:
     return [background, logo]
 
 
-def prepare(scenario: str, product: Path, dependencies: list[Path], fixtures: list[Path]) -> tuple[Path, Path, str]:
+def prepare(scenario: str, product: Path, dependencies: list[Path], fixtures: list[Path],
+            loading_layout: Path | None = None) -> tuple[Path, Path, str]:
     game = safe(BASE / scenario)
     if game.exists():
         raise ValueError("Refusing to overwrite or rerun an existing control scenario")
@@ -640,7 +641,8 @@ def prepare(scenario: str, product: Path, dependencies: list[Path], fixtures: li
     # real editor. The third case reuses that saved phase in a new JVM while the
     # original Drippy bootstrapper is still installed, checking provider choice.
     if scenario == "menuworks-with-drippy":
-        saved = safe(BASE / "drippy-menuworks/config/themenuworks/loading-layout.json")
+        saved = safe(loading_layout if loading_layout is not None
+                     else BASE / "drippy-menuworks/config/themenuworks/loading-layout.json")
         if not saved.is_file() or saved.stat().st_size > 1024 * 1024:
             raise ValueError("The prior alongside case did not save its resource layout through the editor")
         (game / "config/themenuworks").mkdir()
@@ -762,8 +764,11 @@ def terminate(process: subprocess.Popen) -> None:
 
 
 def launch(scenario: str, manifests: list[dict], libraries: list[str], assets: Path, asset_index: str,
-           product: Path, dependencies: list[Path], fixtures: list[Path]) -> dict:
-    game, evidence, title = prepare(scenario, product, dependencies, fixtures)
+           product: Path, dependencies: list[Path], fixtures: list[Path], *,
+           loading_layout: Path | None = None, cold_only: bool = False) -> dict:
+    if cold_only and scenario != "menuworks-with-drippy":
+        raise ValueError("Cold-only observation is restricted to the approved provider-competition case")
+    game, evidence, title = prepare(scenario, product, dependencies, fixtures, loading_layout)
     values = {"auth_player_name": "DrippyControlCI", "version_name": launcher.VERSION,
               "game_directory": str(game), "auth_uuid": "00000000-0000-4000-8000-000000000000",
               "auth_access_token": "0", "clientid": "0", "auth_xuid": "0", "user_type": "legacy",
@@ -789,6 +794,8 @@ def launch(scenario: str, manifests: list[dict], libraries: list[str], assets: P
                     "-Dthemenuworks.expectedJar=" + str(game / "mods" / product.name),
                     "-Dthemenuworks.expectedSha256=" + PRODUCT_SHA256,
                     "-Dthemenuworks.expectedVersion=" + PRODUCT_VERSION]
+    if cold_only:
+        command += ["-Dthemenuworks.drippy.coldOnly=true"]
     command += launcher.arguments(manifests, "jvm", values) + [main_class] + game_args
     environment = dict(os.environ)
     for name in ("MOD_CLASSES", "MOD_FOLDERS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS"):
@@ -803,7 +810,7 @@ def launch(scenario: str, manifests: list[dict], libraries: list[str], assets: P
                 "captureMethod": "Untouched external X11 window pixels with same-process pre/post live-provider samples",
                 "scope": ("Menu Works selected with the complete original Drippy stack still installed; original built-in fixture"
                           if selected_menuworks else "Original Drippy 3.1.5 early renderer using explicitly labelled original procedural CI assets"),
-                "artificialClientPause": False, "attempts": 0, "phaseRacesRejected": 0,
+                "artificialClientPause": False, "coldOnly": cold_only, "attempts": 0, "phaseRacesRejected": 0,
                 "peakObservedResidentKiB": 0, "memoryScope": "Whole client JVM sampled RSS; not mod-only memory",
                 "startedUtc": utc()}
     raw_log = game / "production.log"

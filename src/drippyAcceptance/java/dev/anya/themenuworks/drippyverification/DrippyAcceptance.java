@@ -69,7 +69,7 @@ public final class DrippyAcceptance {
     private static volatile Object runtime, loadingService;
     private static Path output, config;
     private static String scenario, expectedProvider;
-    private static boolean productPresent, earlyMenuWorks, initialized, finished;
+    private static boolean productPresent, earlyMenuWorks, initialized, finished, coldOnly;
     private static int stage;
     private static long ticks, stageTick, firstTickNanos;
     private static Screen renderedScreen;
@@ -141,6 +141,8 @@ public final class DrippyAcceptance {
         require(Set.of("drippy-baseline", "drippy-menuworks", "menuworks-with-drippy").contains(scenario), "Unknown Drippy scenario");
         productPresent = !scenario.equals("drippy-baseline");
         earlyMenuWorks = scenario.equals("menuworks-with-drippy");
+        coldOnly = Boolean.getBoolean("themenuworks.drippy.coldOnly");
+        require(!coldOnly || earlyMenuWorks, "Cold-only observation requires the existing provider-competition fixture");
         expectedProvider = required("themenuworks.drippy.expectedProvider");
         require(expectedProvider.equals(earlyMenuWorks ? "menuworks_early" : "drippy_early_window"), "Scenario/provider expectation mismatch");
         Path workspace = Path.of(System.getenv("GITHUB_WORKSPACE")).toRealPath();
@@ -151,6 +153,9 @@ public final class DrippyAcceptance {
         REPORT.put("scenario", scenario); REPORT.put("startedUtc", Instant.now().toString());
         REPORT.put("execution", "Hosted production forgeclient; unchanged original dependency JARs; optional exact SHA-pinned Menu Works JAR; separate CI observer only");
         REPORT.put("captureBoundary", CAPTURE_BOUNDARY);
+        REPORT.put("coldOnly", coldOnly);
+        REPORT.put("runId", System.getenv("GITHUB_RUN_ID"));
+        REPORT.put("harnessCommit", System.getenv("GITHUB_SHA"));
         REPORT.put("checks", CHECKS); REPORT.put("captures", CAPTURES);
         REPORT.put("expectedProvider", expectedProvider); REPORT.put("processId", ProcessHandle.current().pid());
         verifyIdentity();
@@ -388,6 +393,28 @@ public final class DrippyAcceptance {
                 captureScreen("native-title-after-cold.png");
                 check("cold-native-title", "Real cold loading completed into settled native title controls");
                 check("cold-resource-overlay", "Observed actual native reload progress, completion and cold frames before the first client tick");
+                if (coldOnly) {
+                    require(SESSIONS.size() == 1, "Focused cold observation unexpectedly included another resource-loading session");
+                    verifyPhaseIsolation();
+                    require(loadingLayoutBefore.equals(fileFingerprint(config.resolve("themenuworks/loading-layout.json"))), "Cold launch changed the supplied original loading fixture");
+                    Map<String, Object> selected = providerSnapshot();
+                    Object raw = selected.get("providerDiagnostics");
+                    require(raw instanceof Map<?, ?>, "Actual selected provider has no handoff diagnostics");
+                    Map<?, ?> state = (Map<?, ?>) raw;
+                    require(Boolean.TRUE.equals(state.get("handedOff")) && !Boolean.TRUE.equals(state.get("failed"))
+                            && number(state.get("customEarlyFrames")) >= 3,
+                            "Menu Works early provider did not render and complete handoff");
+                    REPORT.put("providerAfterCold", selected);
+                    REPORT.put("loadingLayoutSha256", loadingLayoutBefore);
+                    REPORT.put("resourceReloadRequested", false);
+                    check("early-provider-handoff", "Exact selected Menu Works provider retained its identity and completed handoff to visible cold loading and the native/Fancy title; all original dependency JARs remain installed");
+                    finished = true;
+                    pressTranslated("menu.quit");
+                    check("native-quit", "Invoked the existing native Quit callback after cold observation; no new pointer or editor test");
+                    REPORT.put("status", "PASS"); REPORT.put("finishedUtc", Instant.now().toString()); REPORT.put("clientTicks", ticks);
+                    writeReport(); System.out.println("[MenuWorksDrippyAcceptance] PASS cold-only " + scenario);
+                    return;
+                }
                 if (productPresent && !earlyMenuWorks) {
                     require(pressKey(mc.screen, GLFW.GLFW_KEY_F8), "Registered F8 editor key was not handled");
                     enter(10);
@@ -499,6 +526,7 @@ public final class DrippyAcceptance {
 
     private static void verifyIdentity() throws Exception {
         require(FMLLoader.isProduction() && FMLLoader.launcherHandlerName().equals("forgeclient"), "This observer requires an actual production forgeclient launch");
+        require(Runtime.version().feature() == 21, "This observer requires Java 21");
         require(SharedConstants.getCurrentVersion().getName().equals("1.21.1"), "Unexpected Minecraft version");
         Map<String, String> versions = new LinkedHashMap<>();
         for (var expected : Map.of("neoforge", "21.1.249", "drippyloadingscreen", "3.1.5", "fancymenu", "3.9.12", "konkrete", "1.9.9", "melody", "1.0.10").entrySet()) {
@@ -514,7 +542,7 @@ public final class DrippyAcceptance {
             String expectedHash = required("themenuworks.expectedSha256");
             require(expectedHash.matches("[0-9a-f]{64}"), "Expected product SHA-256 is not 64 lowercase hexadecimal digits");
             String expectedVersion = required("themenuworks.expectedVersion");
-            require(Set.of("0.3.0-beta.1", "0.3.0-beta.2").contains(expectedVersion), "Unexpected requested Menu Works version: " + expectedVersion);
+            require(Set.of("0.3.0-beta.1", "0.3.0-beta.2", "0.3.0-beta.3").contains(expectedVersion), "Unexpected requested Menu Works version: " + expectedVersion);
             String productVersion = ModList.get().getModContainerById("themenuworks").orElseThrow().getModInfo().getVersion().toString();
             require(productVersion.equals(expectedVersion), "Unexpected Menu Works product version: " + productVersion);
             versions.put("themenuworks", productVersion);
