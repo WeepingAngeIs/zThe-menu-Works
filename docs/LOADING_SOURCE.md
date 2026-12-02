@@ -48,8 +48,14 @@ Official source archives used for this loader-boundary check:
 NeoForge's released loading sources were also matched byte for byte to commit
 [`6d9e718cd4c3c9ed0cfb2cd80480d777ea5feed6`](https://github.com/neoforged/NeoForge/tree/6d9e718cd4c3c9ed0cfb2cd80480d777ea5feed6).
 Its [`NeoForgeLoadingOverlay`](https://github.com/neoforged/NeoForge/blob/6d9e718cd4c3c9ed0cfb2cd80480d777ea5feed6/src/main/java/net/neoforged/neoforge/client/loading/NeoForgeLoadingOverlay.java)
-overrides the base overlay renderer; both later-overlay paths need observation. The ordinary
-event bus starts after initial resource work, so client frame events alone do not cover that cold phase.
+overrides the base overlay renderer; both later-overlay paths need observation. The exact
+[`Minecraft` patch](https://github.com/neoforged/NeoForge/blob/6d9e718cd4c3c9ed0cfb2cd80480d777ea5feed6/patches/net/minecraft/client/Minecraft.java.patch)
+places frame-event calls around `GameRenderer.render`, but [NeoForge's game event bus](https://github.com/neoforged/NeoForge/blob/6d9e718cd4c3c9ed0cfb2cd80480d777ea5feed6/src/main/java/net/neoforged/neoforge/common/NeoForge.java)
+starts shut down and is enabled during [`ClientModLoader.completeModLoading`](https://github.com/neoforged/NeoForge/blob/6d9e718cd4c3c9ed0cfb2cd80480d777ea5feed6/src/main/java/net/neoforged/neoforge/client/loading/ClientModLoader.java). Those event listeners
+therefore cannot establish pre-completion cold resource-frame evidence: the first dispatched
+Post can follow a suppressed Pre in the same frame. A passive observer outside the actual
+`GameRenderer.render` invocation can cover that cold boundary without the bus. The distinct
+bootstrap window still requires its separate pre-game provider observation.
 
 | Source archive | SHA-256 |
 | --- | --- |
@@ -113,7 +119,7 @@ The GIF is named **kasane-teto-teto.gif**, not Miku. The inspected exports do no
 
 ### Lifecycle and universal-layout interaction
 
-All four general Drippy options are true: `early_fade_out_elements`, `allow_universal_layouts`, `fade_out_loading_screen`, and `wait_for_textures_in_loading`. The pinned runtime [LoadingOverlay mixin][loading-mixin] renders its FancyMenu screen around Minecraft's resource-overlay lifecycle and reinitializes on GUI-size changes. A [separate NeoForge mixin][neoforge-loading-mixin] handles the normal NeoForge overlay when the early module is absent. These are different paths from the bootstrap SPI.
+All four general Drippy options are true: `early_fade_out_elements`, `allow_universal_layouts`, `fade_out_loading_screen`, and `wait_for_textures_in_loading`. The pinned runtime [LoadingOverlay mixin][loading-mixin] renders its FancyMenu screen around Minecraft's resource-overlay lifecycle and reinitializes on GUI-size changes. A [separate NeoForge mixin][neoforge-loading-mixin] wraps the normal NeoForge overlay. Its applicability is gated by the [ordinary mixin plugin's Konkrete/FancyMenu class checks](https://github.com/Keksuccino/Drippy-Loading-Screen/blob/40e343c75a767ab1b887c52e09fa675edfb96e04/common/src/main/java/de/keksuccino/drippyloadingscreen/mixin/DrippyMixinPlugin.java), not by absence of the early module; the early JAR can remain installed while a different provider is selected. These are different paths from the bootstrap SPI.
 
 `config/fancymenu/customization/universal_layout.txt` is enabled, applies its own `spac.gif` background, and blacklists only `pause_screen`; its `keepaspectratio` is false. Drippy's [layout-selection mixin][layer-mixin] passes the configured universal-layout flag into FancyMenu's lookup for this overlay. The universal layout therefore remains relevant. Exact visual precedence between the universal and loading-specific backgrounds was not observed in a client; importing one file is not proof of an exact composite reproduction.
 

@@ -4,6 +4,8 @@ Only the two unfinished coexistence processes run. The passed original Drippy
 baseline is copied byte-for-byte with its original run identity. By default the
 old product is reused. MENUWORKS_CURRENT_BUILD=true instead requires the current
 beta.2 product and its completed standalone regression evidence from this run.
+MENUWORKS_REUSED_BETA2=true instead carries forward the exact completed beta.2
+standalone verification from its pinned original batch without rebuilding it.
 The ordinary CI observer doubles as a read-only premain probe; it does not supply
 an early provider, transformer, drawing code, or a replacement Drippy binary.
 """
@@ -41,12 +43,24 @@ OLD_PRODUCT_SHA256 = "241aa08b7de1cd66ff69e2927f7adb61aec645425419ab46ac25a38292
 OLD_PRODUCT_BYTES = 193666
 OLD_PRODUCT_COMMIT = "d68c9ba8bea14d8fb6ac6107ca5d7f9349dd6f3c"
 CURRENT_BUILD = os.environ.get("MENUWORKS_CURRENT_BUILD", "").lower() == "true"
-PRODUCT_VERSION = "0.3.0-beta.2" if CURRENT_BUILD else "0.3.0-beta.1"
+REUSED_BETA2 = os.environ.get("MENUWORKS_REUSED_BETA2", "").lower() == "true"
+BATCH_MODE = CURRENT_BUILD or REUSED_BETA2
+BETA2_RUN = "46814811232"
+BETA2_COMMIT = "f6f48a930d44d2d2b7336e6f466fe3e7b03f3236"
+BETA2_ARTIFACT = "15572862927"
+BETA2_ARTIFACT_NAME = f"menu-works-batch-evidence-{BETA2_RUN}-{BETA2_COMMIT}"
+BETA2_ZIP_SHA256 = "f22e40d250cc3c44eb731ebf9934c5b726fe1473cc44364e5e0c7b2ba3a03937"
+BETA2_INDEX_SHA256 = "87b71932a93ce7f9024bbcf0c90950a346441e74cb086bb03a0d1bcdd6747706"
+BETA2_STANDALONE_INDEX_SHA256 = "8599110093ecf510f2febdd0df775a715ba5cea2d6eddd5cae9854cd7404bf11"
+BETA2_PRODUCT_SHA256 = "d8a03c63608800d4566047f697ad6c52c387acca0f63b8de3ca35c59556e3404"
+BETA2_PRODUCT_BYTES = 193690
+BETA2_SOURCE = ROOT / "build/reused-beta2-evidence"
+PRODUCT_VERSION = "0.3.0-beta.2" if BATCH_MODE else "0.3.0-beta.1"
 PRODUCT_NAME = f"the-menu-works-neoforge-1.21.1-{PRODUCT_VERSION}.jar"
-PRODUCT_SHA256 = None if CURRENT_BUILD else OLD_PRODUCT_SHA256
-PRODUCT_BYTES = None if CURRENT_BUILD else OLD_PRODUCT_BYTES
-PRODUCT_COMMIT = os.environ.get("GITHUB_SHA", "") if CURRENT_BUILD else OLD_PRODUCT_COMMIT
-STANDALONE = ROOT / "build/evidence"
+PRODUCT_SHA256 = BETA2_PRODUCT_SHA256 if REUSED_BETA2 else None if CURRENT_BUILD else OLD_PRODUCT_SHA256
+PRODUCT_BYTES = BETA2_PRODUCT_BYTES if REUSED_BETA2 else None if CURRENT_BUILD else OLD_PRODUCT_BYTES
+PRODUCT_COMMIT = BETA2_COMMIT if REUSED_BETA2 else os.environ.get("GITHUB_SHA", "") if CURRENT_BUILD else OLD_PRODUCT_COMMIT
+STANDALONE = BETA2_SOURCE / "standalone-verification" if REUSED_BETA2 else ROOT / "build/evidence"
 DEVELOPMENT_SCENARIOS = {"normal", "restart", "missing", "corrupt", "slow", "bad-layout",
                          "loading-missing", "loading-corrupt", "loading-bad-layout"}
 PRODUCTION_SCENARIOS = {"normal", "restart", "missing", "corrupt", "bad-layout", "stock-control"}
@@ -55,6 +69,7 @@ PRIOR_ARTIFACT = "15467454615"
 PRIOR_ZIP_SHA256 = "5d950ca1e390157a456e7a64eca2a71f7bb967483242a129ec1e59c96f513942"
 REPOSITORY = "WeepingAngeIs/zThe-menu-Works"
 PRIOR_URL = f"https://github.com/{REPOSITORY}/actions/runs/{PRIOR_RUN}"
+BETA2_URL = f"https://github.com/{REPOSITORY}/actions/runs/{BETA2_RUN}"
 BASELINE_RUN = "46811958782"
 BASELINE_COMMIT = "c375a83bac9fb9e1510c721adb4d25fc53adff52"
 BASELINE_ARTIFACT = "15571277663"
@@ -145,10 +160,10 @@ def provenance() -> dict:
     return {"repository": REPOSITORY, "harnessCommit": sha, "runId": run_id,
             "runAttempt": os.environ.get("GITHUB_RUN_ATTEMPT", ""),
             "runUrl": f"https://github.com/{REPOSITORY}/actions/runs/{run_id}",
-            "artifactName": f"menu-works-{'batch-evidence' if CURRENT_BUILD else 'drippy-control'}-{run_id}-{sha}",
+            "artifactName": f"menu-works-{'batch-evidence' if BATCH_MODE else 'drippy-control'}-{run_id}-{sha}",
             "productCommit": PRODUCT_COMMIT, "productSha256": PRODUCT_SHA256,
-            "productOriginalRunId": run_id if CURRENT_BUILD else PRIOR_RUN,
-            "productVersion": PRODUCT_VERSION, "currentBuild": CURRENT_BUILD}
+            "productOriginalRunId": BETA2_RUN if REUSED_BETA2 else run_id if CURRENT_BUILD else PRIOR_RUN,
+            "productVersion": PRODUCT_VERSION, "currentBuild": CURRENT_BUILD, "reusedBeta2": REUSED_BETA2}
 
 
 def standalone_allowed(relative: str) -> bool:
@@ -176,25 +191,67 @@ def standalone_allowed(relative: str) -> bool:
     return False
 
 
-def verify_current_product() -> Path:
-    """Bind the two new controls to all current standalone gates, without rerunning them."""
+def verify_beta2_container() -> None:
+    """Authenticate only the passed standalone subset of the failed source batch."""
+    index_path = safe(BETA2_SOURCE / "INDEX.json")
+    if not index_path.is_file() or digest(index_path) != BETA2_INDEX_SHA256:
+        raise ValueError("Reused beta.2 source index differs from the independently audited batch")
+    index = read_json(index_path)
+    expected = {"repository": REPOSITORY, "harnessCommit": BETA2_COMMIT,
+                "runId": BETA2_RUN, "runAttempt": "1", "runUrl": BETA2_URL,
+                "artifactName": BETA2_ARTIFACT_NAME, "productCommit": BETA2_COMMIT,
+                "productSha256": BETA2_PRODUCT_SHA256, "productOriginalRunId": BETA2_RUN,
+                "productVersion": "0.3.0-beta.2", "currentBuild": True,
+                "status": "INCOMPLETE_OR_FAILED"}
+    if any(index.get(key) != value for key, value in expected.items()):
+        raise ValueError("Reused beta.2 source batch provenance/status differs")
+    standalone = index.get("currentStandaloneVerification", {})
+    if (standalone.get("status") != "PASS" or standalone.get("sourceRunId") != BETA2_RUN
+            or standalone.get("sourceCommit") != BETA2_COMMIT):
+        raise ValueError("Reused beta.2 standalone verification was not completed successfully")
+    rows = index.get("files", [])
+    selected = [row for row in rows if row.get("path", "").startswith("standalone-verification/")
+                or row.get("path") == "libs/" + PRODUCT_NAME]
+    if len(selected) != 210 or len({row["path"] for row in selected}) != 210:
+        raise ValueError("Reused beta.2 source must contain all 209 standalone files and the exact product")
+    for row in selected:
+        relative = row["path"]
+        if relative.startswith("standalone-verification/") and not standalone_allowed(relative[len("standalone-verification/"):]):
+            raise ValueError("Reused beta.2 source contains an unexpected standalone payload")
+        path = safe(BETA2_SOURCE / relative)
+        if (not path.is_file() or not 0 <= path.stat().st_size <= 32 * 1024 * 1024
+                or path.stat().st_size != row.get("bytes") or digest(path) != row.get("sha256")):
+            raise ValueError("Reused beta.2 source payload hash/size differs: " + relative)
+    if digest(STANDALONE / "INDEX.json") != BETA2_STANDALONE_INDEX_SHA256:
+        raise ValueError("Reused beta.2 nested standalone index differs")
+    product = safe(BETA2_SOURCE / "libs" / PRODUCT_NAME)
+    if product.stat().st_size != BETA2_PRODUCT_BYTES or digest(product) != BETA2_PRODUCT_SHA256:
+        raise ValueError("Reused beta.2 top-level product differs from the exact passed binary")
+
+
+def verify_standalone_product() -> Path:
+    """Bind the two controls to completed standalone gates, without rerunning them."""
     global PRODUCT_SHA256, PRODUCT_BYTES
 
     def require(condition: bool, message: str) -> None:
         if not condition:
-            raise ValueError("Current standalone verification rejected: " + message)
+            raise ValueError("Standalone verification rejected: " + message)
 
     index = read_json(STANDALONE / "INDEX.json")
-    run, commit = os.environ.get("GITHUB_RUN_ID", ""), os.environ.get("GITHUB_SHA", "")
+    run = BETA2_RUN if REUSED_BETA2 else os.environ.get("GITHUB_RUN_ID", "")
+    commit = BETA2_COMMIT if REUSED_BETA2 else os.environ.get("GITHUB_SHA", "")
     require(bool(run) and bool(re.fullmatch(r"[0-9a-f]{40}", commit)), "hosted run/commit are missing")
     expected = {"repository": REPOSITORY, "commit": commit, "runId": run,
-                "runAttempt": os.environ.get("GITHUB_RUN_ATTEMPT", ""),
+                "runAttempt": "1" if REUSED_BETA2 else os.environ.get("GITHUB_RUN_ATTEMPT", ""),
                 "runUrl": f"https://github.com/{REPOSITORY}/actions/runs/{run}",
                 "artifactName": f"menu-works-evidence-{run}-{commit}"}
-    require(all(index.get(key) == value for key, value in expected.items()), "source index is not from this run/commit")
+    require(all(index.get(key) == value for key, value in expected.items()), "source index is not from the required verification run/commit")
     jars = index.get("jars", [])
     require(len(jars) == 1 and jars[0].get("path") == "libs/" + PRODUCT_NAME, "exactly one beta.2 product is required")
     jar = jars[0]
+    if REUSED_BETA2:
+        require(jar.get("bytes") == BETA2_PRODUCT_BYTES and jar.get("sha256") == BETA2_PRODUCT_SHA256,
+                "reused standalone product is not the exact pinned beta.2 binary")
     require(isinstance(jar.get("bytes"), int) and 0 < jar["bytes"] <= 32 * 1024 * 1024
             and isinstance(jar.get("sha256"), str) and bool(re.fullmatch(r"[0-9a-f]{64}", jar["sha256"])),
             "current product identity is malformed")
@@ -204,9 +261,10 @@ def verify_current_product() -> Path:
     # Identity may be reported on a later gate failure, but no client launches
     # unless every check below returns. There is no fallback to the older JAR.
     PRODUCT_SHA256, PRODUCT_BYTES = jar["sha256"], jar["bytes"]
-    built = safe(ROOT / "build/libs" / PRODUCT_NAME)
-    require(built.is_file() and built.stat().st_size == PRODUCT_BYTES and digest(built) == PRODUCT_SHA256,
-            "staged product differs from this build's physical JAR")
+    if CURRENT_BUILD:
+        built = safe(ROOT / "build/libs" / PRODUCT_NAME)
+        require(built.is_file() and built.stat().st_size == PRODUCT_BYTES and digest(built) == PRODUCT_SHA256,
+                "staged product differs from this build's physical JAR")
     rows = index.get("files", [])
     require(isinstance(rows, list) and 0 < len(rows) <= 512
             and all(isinstance(row, dict) and isinstance(row.get("path"), str) for row in rows), "file index is malformed")
@@ -288,8 +346,12 @@ def verify_current_product() -> Path:
 
 
 def verify_product() -> Path:
-    if CURRENT_BUILD:
-        return verify_current_product()
+    if CURRENT_BUILD and REUSED_BETA2:
+        raise ValueError("Current-build and reused-beta.2 modes are mutually exclusive")
+    if REUSED_BETA2:
+        verify_beta2_container()
+    if BATCH_MODE:
+        return verify_standalone_product()
     matches = list(safe(ROOT / "build/reused-evidence").rglob(PRODUCT_NAME))
     if len(matches) != 1:
         raise ValueError("Exactly one unchanged product must come from the previous evidence artifact")
@@ -824,21 +886,22 @@ def stage() -> None:
         return record
     try:
         product = verify_product()
-        copy(product, "libs/" + product.name, "current product verified in this hosted batch" if CURRENT_BUILD else "unchanged previously tested product JAR")
-        if CURRENT_BUILD:
+        copy(product, "libs/" + product.name, "exact reused beta.2 product from its passed standalone verification" if REUSED_BETA2
+             else "current product verified in this hosted batch" if CURRENT_BUILD else "unchanged previously tested product JAR")
+        if BATCH_MODE:
             standalone_status = {"status": "PASS"}
     except Exception as error:
-        issues.append({"scope": "current-standalone" if CURRENT_BUILD else "reused-product", "error": f"{type(error).__name__}: {error}"})
-        if CURRENT_BUILD:
+        issues.append({"scope": "standalone-verification" if BATCH_MODE else "reused-product", "error": f"{type(error).__name__}: {error}"})
+        if BATCH_MODE:
             standalone_status = {"status": "INCOMPLETE_OR_FAILED", "failure": f"{type(error).__name__}: {error}"}
-    if CURRENT_BUILD:
+    if BATCH_MODE:
         try:
             standalone_index = read_json(STANDALONE / "INDEX.json")
         except Exception as error:
-            issues.append({"scope": "current-standalone-index", "error": f"{type(error).__name__}: {error}"})
+            issues.append({"scope": "standalone-index", "error": f"{type(error).__name__}: {error}"})
         source_image_rows, source_file_rows = standalone_index.get("screenshots", []), standalone_index.get("files", [])
         if not isinstance(source_image_rows, list) or not isinstance(source_file_rows, list):
-            issues.append({"scope": "current-standalone-index", "error": "Malformed source image/file inventories"})
+            issues.append({"scope": "standalone-index", "error": "Malformed source image/file inventories"})
             source_image_rows, source_file_rows = [], []
         source_images = {row["path"]: row for row in source_image_rows if isinstance(row, dict) and isinstance(row.get("path"), str)}
         source_rows = {row["path"]: row for row in source_file_rows if isinstance(row, dict) and isinstance(row.get("path"), str)}
@@ -853,14 +916,17 @@ def stage() -> None:
                 continue
             relative = source.relative_to(STANDALONE).as_posix()
             if not standalone_allowed(relative):
-                issues.append({"scope": "current-standalone", "file": relative, "error": "Excluded payload outside the standalone evidence allowlist"})
+                issues.append({"scope": "standalone-verification", "file": relative, "error": "Excluded payload outside the standalone evidence allowlist"})
                 continue
             try:
                 standalone_count += 1
                 standalone_total += source.stat().st_size
                 if standalone_count > 515 or standalone_total > 256 * 1024 * 1024:
                     raise ValueError("Available standalone evidence exceeds its count/byte bound")
-                record = copy(source, "standalone-verification/" + relative, "unchanged current standalone evidence")
+                record = copy(source, "standalone-verification/" + relative, "unchanged reused beta.2 standalone evidence" if REUSED_BETA2 else "unchanged current standalone evidence")
+                record.update({"reused": REUSED_BETA2, "sourceRunId": standalone_index.get("runId"),
+                               "sourceCommit": standalone_index.get("commit"),
+                               "sourceArtifactName": BETA2_ARTIFACT_NAME if REUSED_BETA2 else standalone_index.get("artifactName")})
                 standalone_staged += 1
                 expected_row = source_rows.get(relative)
                 if expected_row and (record["sha256"] != expected_row.get("sha256") or record["bytes"] != expected_row.get("bytes")):
@@ -873,31 +939,47 @@ def stage() -> None:
                     original = source_images.get(relative, {})
                     images.append({**original, **record, "originalPath": relative,
                                    "sourceIndex": "standalone-verification/INDEX.json", "evidenceGroup": "standalone-verification",
-                                   "reused": False, "runId": standalone_index.get("runId"),
+                                   "reused": REUSED_BETA2, "runId": standalone_index.get("runId"),
                                    "harnessCommit": standalone_index.get("commit"), "runUrl": standalone_index.get("runUrl"),
-                                   "sourceArtifactName": standalone_index.get("artifactName"),
-                                   "artifactName": provenance()["artifactName"],
+                                   "sourceIndexArtifactName": standalone_index.get("artifactName"),
+                                   "artifactName": BETA2_ARTIFACT_NAME if REUSED_BETA2 else provenance()["artifactName"],
+                                   "containerArtifactName": provenance()["artifactName"],
+                                   "sourceArtifactId": BETA2_ARTIFACT if REUSED_BETA2 else None,
+                                   "productCommit": standalone_index.get("commit"),
                                    "productSha256": original.get("jarSha256"),
                                    "scenario": original.get("scenario", "partial-standalone"),
                                    "phase": original.get("phase", "Partial standalone capture; inspect source reports"),
                                    "width": width, "height": height,
                                    "standaloneVerificationStatus": standalone_status["status"]})
             except Exception as error:
-                issues.append({"scope": "current-standalone", "file": relative, "error": f"{type(error).__name__}: {error}"})
+                issues.append({"scope": "standalone-verification", "file": relative, "error": f"{type(error).__name__}: {error}"})
                 if standalone_count > 515 or standalone_total > 256 * 1024 * 1024:
                     break
         standalone_status.update({"index": "standalone-verification/INDEX.json",
+            "reused": REUSED_BETA2, "executedInThisRun": CURRENT_BUILD,
             "sourceRunId": standalone_index.get("runId"), "sourceCommit": standalone_index.get("commit"),
             "sourceIndexArtifactName": standalone_index.get("artifactName"), "sourceArtifactSeparatelyUploaded": False,
             "actualDownloadableArtifactName": provenance()["artifactName"],
-            "artifactIdentityScope": "The unchanged nested INDEX identifies the standalone staging scope. Only this final batch artifact is uploaded and downloadable.",
-            "reasonForRegressionRerun": "Product rendering changed to correct the verified original-Drippy coexistence drawing order; tests were rerun for the changed product, not to repeat screenshots",
+            "artifactIdentityScope": ("The unchanged nested INDEX identifies the original standalone staging scope. Its original downloadable container was the pinned source batch; this continuation carries the same bytes in its new batch artifact."
+                                      if REUSED_BETA2 else "The unchanged nested INDEX identifies the standalone staging scope. Only this final batch artifact is uploaded and downloadable."),
+            "regressionExecutionScope": ("The exact beta.2 product and completed standalone checks are reused from the original run; no product rebuild or standalone regression rerun occurs in this continuation"
+                                         if REUSED_BETA2 else "Product rendering changed to correct original-Drippy coexistence drawing order; standalone regressions ran for the changed product"),
             "unitTests": standalone_index.get("unitTests", {}),
             "developmentScenarios": standalone_index.get("clientScenarios", []),
             "productionScenarios": standalone_index.get("productionScenarios", []),
             "sourcePayloadsStaged": standalone_staged,
             "originalStandaloneBytesUnchanged": True})
-    for name in ("reuse-manifest.json", "product-build-manifest.json", "baseline-reuse-manifest.json", "dependencies.lock.json", "fixture-manifest.json", "run-summary.json"):
+        if REUSED_BETA2:
+            standalone_status.update({"sourceContainerArtifactId": BETA2_ARTIFACT,
+                "sourceContainerArtifactName": BETA2_ARTIFACT_NAME,
+                "sourceContainerArtifactUrl": BETA2_URL + "/artifacts/" + BETA2_ARTIFACT,
+                "sourceContainerZipSha256": BETA2_ZIP_SHA256,
+                "sourceContainerIndexSha256": BETA2_INDEX_SHA256,
+                "sourceNestedIndexSha256": BETA2_STANDALONE_INDEX_SHA256,
+                "sourceContainerOverallStatus": "INCOMPLETE_OR_FAILED",
+                "sourceStandaloneStatus": "PASS" if standalone_status["status"] == "PASS" else "NOT_VERIFIED",
+                "sourceFailedCoexistenceChecksReused": False})
+    for name in ("reuse-manifest.json", "product-build-manifest.json", "beta2-reuse-manifest.json", "baseline-reuse-manifest.json", "dependencies.lock.json", "fixture-manifest.json", "run-summary.json"):
         source = safe(ROOT / "build/drippy-control" / name)
         if source.is_file():
             try:
@@ -985,9 +1067,11 @@ def stage() -> None:
     status = "PASS" if not issues and all(row["status"] == "PASS" for row in outcomes) else "INCOMPLETE_OR_FAILED"
     index = {**provenance(), "status": status, "createdUtc": utc(), "scenarios": outcomes,
              "expectedScenarios": list(SCENARIOS), "files": records, "images": images, "issues": issues,
-             "newVerificationScope": ("Fresh beta.2 package, 52 unit tests, nine development scenarios, six standalone packaged scenarios, and two original-Drippy coexistence cases after a product drawing-order correction"
+             "newVerificationScope": ("Only two unfinished coexistence cases with the exact reused beta.2 product and corrected CI observer; the passed 52-test/nine-development/six-packaged standalone verification and original Drippy baseline are carried forward unchanged"
+                                      if REUSED_BETA2 else "Fresh beta.2 package, 52 unit tests, nine development scenarios, six standalone packaged scenarios, and two original-Drippy coexistence cases after a product drawing-order correction"
                                       if CURRENT_BUILD else "Only the two unfinished cases: original Drippy selected alongside unchanged Menu Works, and Menu Works selected with that same complete Drippy stack"),
-             "currentStandaloneVerification": standalone_status,
+             "standaloneVerification": standalone_status,
+             "currentStandaloneVerification": standalone_status if CURRENT_BUILD else {"status": "NOT_APPLICABLE", "see": "standaloneVerification"},
              "reusedBaseline": {"runId": BASELINE_RUN, "harnessCommit": BASELINE_COMMIT,
                  "runUrl": BASELINE_URL, "artifactId": BASELINE_ARTIFACT,
                  "artifactUrl": BASELINE_URL + "/artifacts/" + BASELINE_ARTIFACT,
@@ -1001,30 +1085,33 @@ def stage() -> None:
                  "artifactUrl": PRIOR_URL + "/artifacts/" + PRIOR_ARTIFACT,
                  "artifactZipSha256": PRIOR_ZIP_SHA256, "unitTests": 52,
                  "developmentScenarios": 9, "productionScenarios": 6, "originalPngs": 137,
-                 "historicalOnly": CURRENT_BUILD, "rerun": False,
+                 "historicalOnly": BATCH_MODE, "rerun": False,
                  "equivalentSuitesRerunForChangedProduct": CURRENT_BUILD, "previousCapturesDuplicated": False},
              "headlessTestsInThisRun": (standalone_index.get("unitTests", {"status": "NOT_AVAILABLE", "screenshots": "None; headless tests do not render"})
-                                        if CURRENT_BUILD else "None; the previously passed 52 tests are referenced, not rerun"),
+                                        if CURRENT_BUILD else f"None; the 52 passed beta.2 tests from run {BETA2_RUN} are carried forward unchanged, not rerun"
+                                        if REUSED_BETA2 else "None; the previously passed 52 tests are referenced, not rerun"),
              "omitted": ["Original third-party JARs and source", "CI observer JAR", "full logs and profiles",
                          "user or player data", "imported art", "duplicate screenshots from the older standalone Menu Works suite"],
              "limitations": ["Fresh synthetic profiles, not the user's active Unyielding pack",
                              "Original geometric CI images, not a reproduction of imported Teto or other pack art",
-                             ("The changed beta.2 product reruns the standalone regressions in this batch; historical beta.1 results do not establish beta.2 behavior"
+                             ("The beta.2 source batch failed in its CI coexistence observer after standalone verification passed. Only the exact product and passed standalone evidence are reused; its failed coexistence result is not treated as passing evidence"
+                              if REUSED_BETA2 else "The changed beta.2 product reruns the standalone regressions in this batch; historical beta.1 results do not establish beta.2 behavior"
                               if CURRENT_BUILD else "The Menu Works provider case adds selection-competition coverage; the previous standalone suite is not repeated"),
                              "The original Drippy baseline passed inside a source run whose separate alongside case failed; only that passed baseline is reused",
                              BASELINE_VISUAL_LIMIT]}
     dump(EVIDENCE / "INDEX.json", index)
-    lines = ["# Menu Works combined hosted evidence" if CURRENT_BUILD else "# Original Drippy provider control", "", f"Status: **{status}**", "",
+    lines = ["# Menu Works combined hosted evidence" if BATCH_MODE else "# Original Drippy provider control", "", f"Status: **{status}**", "",
              f"Control run: [{index['runId']}]({index['runUrl']})", f"Harness commit: `{index['harnessCommit']}`", "",
              f"{'Current built product' if CURRENT_BUILD else 'Unchanged product'}: `{PRODUCT_NAME}`", f"Product SHA-256: `{PRODUCT_SHA256 or 'Not yet verified'}`",
              f"Product build commit: `{PRODUCT_COMMIT}`", "",
              f"[Prior completed verification and 137 original captures]({PRIOR_URL}/artifacts/{PRIOR_ARTIFACT})",
-             ("The changed beta.2 product requires a new 52-test, nine-development-case and six-packaged-case regression run in this batch. The older results above are history, not verification of the new product."
+             (f"The exact beta.2 product and its 52 passing unit tests, nine passing development cases and six passing packaged cases are reused from [run {BETA2_RUN}]({BETA2_URL}/artifacts/{BETA2_ARTIFACT}). That source batch failed in a separate coexistence observer check after these standalone checks passed. This continuation builds no product and reruns none of those completed checks."
+              if REUSED_BETA2 else "The changed beta.2 product requires a new 52-test, nine-development-case and six-packaged-case regression run in this batch. The older results above are history, not verification of the new product."
               if CURRENT_BUILD else "The 52 unit tests, 9 development cases, and 6 Menu Works production cases were not repeated."), "",
              f"The original Drippy baseline is reused unchanged from [run {BASELINE_RUN}]({BASELINE_URL}/artifacts/{BASELINE_ARTIFACT}), harness `{BASELINE_COMMIT}`. Its eight checks passed; that source run failed in a different scenario. No new baseline JVM was launched.",
              "Menu Works was absent from the reused baseline process. Its top-level product hash identifies the delivered JAR, not an installed baseline mod.", ""]
-    if CURRENT_BUILD:
-        lines += [f"Current standalone verification: **{standalone_status['status']}**. [Unchanged standalone index](standalone-verification/INDEX.md).",
+    if BATCH_MODE:
+        lines += [f"{'Reused' if REUSED_BETA2 else 'Current'} standalone verification: **{standalone_status['status']}**. [Unchanged standalone index](standalone-verification/INDEX.md).",
                   f"The nested index's `{standalone_index.get('artifactName', 'unavailable')}` names its staging scope. It was not separately uploaded; the downloadable container is `{index['artifactName']}`.", ""]
     lines += ["| Control | Result | Early capture | Source run | Reused |", "|---|---|---|---|---|"]
     for row in outcomes:
@@ -1035,11 +1122,11 @@ def stage() -> None:
     lines += ["", "Early images require actual provider identity/origin and live pre-handoff observations on both sides of the X11 capture, in the same JVM process. Drippy uses its actual running/thread/frame fields; Menu Works uses its actual public diagnostics.",
               BASELINE_VISUAL_LIMIT,
               "Only original procedural geometry is configured for the early artwork. Original third-party binaries, the CI observer, full profiles, and full logs are excluded.",
-              ("Headless test screenshots: none; current JUnit XML and HTML results are preserved under standalone-verification/unit-tests/."
-               if CURRENT_BUILD else "Headless test screenshots: none; no headless tests ran in this added control."), ""]
+              ("Headless test screenshots: none; original beta.2 JUnit XML and HTML results are preserved unchanged under standalone-verification/unit-tests/."
+               if BATCH_MODE else "Headless test screenshots: none; no headless tests ran in this added control."), ""]
     (EVIDENCE / "INDEX.md").write_text("\n".join(lines), encoding="utf-8")
     reused_images = sum(bool(row["reused"]) for row in images)
-    print(f"Staged {len(images) - reused_images} new and {reused_images} unchanged reused captures; overall {status}; baseline was not rerun; current-build regression mode={CURRENT_BUILD}.", flush=True)
+    print(f"Staged {len(images) - reused_images} new and {reused_images} unchanged reused captures; overall {status}; baseline was not rerun; current-build={CURRENT_BUILD}, reused-beta.2={REUSED_BETA2}.", flush=True)
     if status != "PASS":
         raise RuntimeError("Control evidence is incomplete or failed; see the staged index and scenario reports")
 
@@ -1065,7 +1152,23 @@ def main() -> None:
                     "observerSha256": digest(OBSERVER), "observerScope": "New CI-only observation, excluded from product and evidence",
                     "priorSuccessfulJobsRerun": False,
                     "standaloneRegressionsRunForChangedProduct": CURRENT_BUILD}
-        if CURRENT_BUILD:
+        if REUSED_BETA2:
+            dump(ROOT / "build/drippy-control/beta2-reuse-manifest.json", {
+                **identity, "sourceKind": "Exact pinned beta.2 product and passed standalone subset of the original failed batch",
+                "sourceRunId": BETA2_RUN, "sourceCommit": BETA2_COMMIT,
+                "sourceArtifactId": BETA2_ARTIFACT, "sourceArtifactName": BETA2_ARTIFACT_NAME,
+                "sourceArtifactUrl": BETA2_URL + "/artifacts/" + BETA2_ARTIFACT,
+                "sourceArtifactZipSha256": BETA2_ZIP_SHA256,
+                "sourceArchiveDigestScope": "Pinned independently audited original ZIP; extracted container/nested index and payload hashes are verified here",
+                "sourceContainerIndexSha256": BETA2_INDEX_SHA256,
+                "sourceIndex": "standalone-verification/INDEX.json", "sourceIndexSha256": BETA2_STANDALONE_INDEX_SHA256,
+                "sourceOverallStatus": "INCOMPLETE_OR_FAILED", "sourceStandaloneStatus": "PASS",
+                "sourceStandaloneFiles": 209, "sourceStandaloneOriginalPngs": 137,
+                "unitTestsReused": 52, "developmentScenariosReused": 9, "productionScenariosReused": 6,
+                "standaloneRegressionsRerun": False, "sourceFailedCoexistenceChecksReused": False,
+                "originalEvidenceBytesUnchanged": True, "newLaunches": list(SCENARIOS[1:]),
+                "scope": "Only the CI observer is rebuilt; two unfinished coexistence cases run against the same beta.2 binary. No product rebuild or completed standalone/baseline rerun."})
+        elif CURRENT_BUILD:
             dump(ROOT / "build/drippy-control/product-build-manifest.json", {
                 **identity, "sourceKind": "Current hosted build and completed standalone regressions",
                 "sourceIndex": "standalone-verification/INDEX.json", "sourceIndexSha256": digest(STANDALONE / "INDEX.json"),

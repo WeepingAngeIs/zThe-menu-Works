@@ -23,7 +23,6 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.loading.FMLLoader;
 import net.neoforged.fml.loading.ImmediateWindowHandler;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforgespi.earlywindow.ImmediateWindowProvider;
@@ -58,7 +57,7 @@ public final class DrippyAcceptance {
     private static final String WORKS_PROVIDER = "dev.anya.themenuworks.bootstrap.BootstrapWindow";
     private static final String WORKS_TITLE = "dev.anya.themenuworks.client.WorksTitleScreen";
     private static final String EDITOR = "dev.anya.themenuworks.client.EditorScreen";
-    private static final String CAPTURE_BOUNDARY = "NeoForge RenderFrameEvent.Post after GameRenderer.render returned; GuiGraphics.flush before main render-target read";
+    private static final String CAPTURE_BOUNDARY = "Minecraft outer GameRenderer.render returned; GuiGraphics.flush before main render-target read";
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Map<String, Object> REPORT = new LinkedHashMap<>();
     private static final List<Map<String, Object>> CHECKS = new ArrayList<>();
@@ -165,8 +164,6 @@ public final class DrippyAcceptance {
         initialized = true;
         NeoForge.EVENT_BUS.addListener(this::tick);
         NeoForge.EVENT_BUS.addListener(this::screenRendered);
-        NeoForge.EVENT_BUS.addListener(this::frameStarting);
-        NeoForge.EVENT_BUS.addListener(this::frameRendered);
     }
 
     private static void attachProductObserver() {
@@ -238,19 +235,22 @@ public final class DrippyAcceptance {
         } catch (Throwable error) { observerFailure = error; }
     }
 
-    private void frameStarting(RenderFrameEvent.Pre event) {
-        if (!initialized || finished) return;
+    /** Called outside GameRenderer, including cold frames while the game event bus is stopped. */
+    public static boolean beforeGameFrame() {
+        if (!initialized || finished) return false;
         try {
             require(!renderFrameOpen && pendingOverlay == null, "Previous render-frame observation did not close");
             renderFrameSequence++;
             renderFrameOpen = true;
-        } catch (Throwable error) { observerFailure = error; }
+            return true;
+        } catch (Throwable error) { observerFailure = error; return false; }
     }
 
-    private void frameRendered(RenderFrameEvent.Post event) {
+    /** Called only after Minecraft's complete GameRenderer.render operation returned. */
+    public static void afterGameFrame() {
         if (!initialized || finished) return;
         try {
-            require(renderFrameOpen, "RenderFrameEvent.Post had no matching Pre");
+            require(renderFrameOpen, "Completed GameRenderer call had no matching frame bracket");
             if (pendingOverlay != null) {
                 require(pendingFrameSequence == renderFrameSequence, "Pending loading capture came from an earlier frame");
                 observeNative(pendingOverlay, pendingGraphics);
@@ -263,7 +263,7 @@ public final class DrippyAcceptance {
         }
     }
 
-    /** Runs at the frame-post event, after every GameRenderer operation wrapper returned. */
+    /** Runs outside GameRenderer, after all its operation and method wrappers returned. */
     public static void observeNative(LoadingOverlay overlay, GuiGraphics graphics) {
         Session session = SESSION_BY_OVERLAY.get(overlay);
         try {

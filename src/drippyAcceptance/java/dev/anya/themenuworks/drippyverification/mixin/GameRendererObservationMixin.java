@@ -10,7 +10,7 @@ import net.minecraft.client.renderer.GameRenderer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/** Latches a genuine overlay call; RenderFrameEvent.Post reads its final composite. */
+/** Latches a genuine overlay call; Minecraft's outer renderer boundary reads its final composite. */
 @Mixin(value = GameRenderer.class, priority = 500, remap = false)
 public abstract class GameRendererObservationMixin {
     @WrapOperation(method = "render", at = @At(value = "INVOKE",

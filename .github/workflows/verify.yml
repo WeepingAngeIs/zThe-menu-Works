@@ -120,13 +120,13 @@ jobs:
         with:
           gradle-version: '8.14.3'
           cache-read-only: true
-      - name: Reuse exact successful product and evidence
+      - name: Reuse exact beta.2 product and passing standalone evidence
         uses: actions/download-artifact@v4
         with:
-          name: menu-works-evidence-46610192794-d68c9ba8bea14d8fb6ac6107ca5d7f9349dd6f3c
-          run-id: 46610192794
+          name: menu-works-batch-evidence-46814811232-f6f48a930d44d2d2b7336e6f466fe3e7b03f3236
+          run-id: 46814811232
           github-token: ${{ github.token }}
-          path: build/reused-evidence
+          path: build/reused-beta2-evidence
       - name: Reuse passing original Drippy baseline
         uses: actions/download-artifact@v4
         with:
@@ -142,19 +142,22 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends xvfb xauth x11-utils imagemagick libgl1-mesa-dri libglx-mesa0
-      - name: Original Drippy provider and unchanged Menu Works coexistence
+      - name: Original Drippy provider and unchanged beta.2 coexistence
         env:
+          MENUWORKS_REUSED_BETA2: 'true'
           LIBGL_ALWAYS_SOFTWARE: '1'
           ALSOFT_DRIVERS: 'null'
         run: |
           timeout 1050s xvfb-run -a -s '-screen 0 1920x1080x24' python3 tools/drippy_control.py
-      - name: Stage only this comparison and prior-evidence references
+      - name: Consolidate exact beta.2 evidence and original Drippy baseline
         if: always()
+        env:
+          MENUWORKS_REUSED_BETA2: 'true'
         run: python3 tools/drippy_control.py index
-      - name: Original comparison evidence
+      - name: One consolidated candidate evidence artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: menu-works-drippy-control-${{ github.run_id }}-${{ github.sha }}
+          name: menu-works-batch-evidence-${{ github.run_id }}-${{ github.sha }}
           path: build/drippy-evidence/
           if-no-files-found: error
