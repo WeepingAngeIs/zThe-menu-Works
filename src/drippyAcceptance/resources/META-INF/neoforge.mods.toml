@@ -1,0 +1,40 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="All Rights Reserved"
+[[mods]]
+modId="themenuworks_acceptance"
+version="1.0.0"
+displayName="Menu Works hosted Drippy compatibility observer (not shipped)"
+description='''CI-only read-only loading observer and UI acceptance driver. Supplies no early provider, art, audio, or loading renderer.'''
+[[mixins]]
+config="themenuworks.drippy-acceptance.mixins.json"
+[[dependencies.themenuworks_acceptance]]
+modId="drippyloadingscreen"
+type="required"
+versionRange="[3.1.5]"
+ordering="AFTER"
+side="CLIENT"
+[[dependencies.themenuworks_acceptance]]
+modId="fancymenu"
+type="required"
+versionRange="[3.9.12]"
+ordering="AFTER"
+side="CLIENT"
+[[dependencies.themenuworks_acceptance]]
+modId="konkrete"
+type="required"
+versionRange="[1.9.9]"
+ordering="AFTER"
+side="CLIENT"
+[[dependencies.themenuworks_acceptance]]
+modId="melody"
+type="required"
+versionRange="[1.0.10]"
+ordering="AFTER"
+side="CLIENT"
+[[dependencies.themenuworks_acceptance]]
+modId="themenuworks"
+type="optional"
+versionRange="[0.3.0-beta.1]"
+ordering="AFTER"
+side="CLIENT"

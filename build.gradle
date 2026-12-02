@@ -30,6 +30,12 @@ sourceSets {
         compileClasspath += sourceSets.bootstrap.compileClasspath + sourceSets.bootstrap.output
         runtimeClasspath += sourceSets.main.compileClasspath + sourceSets.main.output + sourceSets.bootstrap.output
     }
+    drippyAcceptance {
+        // A new observer for the missing upstream-provider control only. It has
+        // no production-output dependency: the tested product is reused unchanged.
+        compileClasspath += sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.compileClasspath
+    }
 }
 dependencies {
     bootstrapCompileOnly('net.neoforged.fancymodloader:loader:4.0.44') { transitive = false }
@@ -102,6 +108,21 @@ tasks.register('acceptanceJar', Jar) {
     manifest {
         attributes('Implementation-Version': project.version,
                 'Implementation-Title': 'The Menu Works hosted CI observer - not for distribution')
+    }
+}
+tasks.register('drippyAcceptanceJar', Jar) {
+    group = 'verification'
+    description = 'Builds one disposable read-only Drippy comparison observer; never shipped.'
+    dependsOn tasks.named('drippyAcceptanceClasses')
+    archiveFileName.set('menu-works-drippy-observer.jar')
+    destinationDirectory.set(layout.buildDirectory.dir('drippy-acceptance'))
+    from(sourceSets.drippyAcceptance.output)
+    manifest {
+        attributes('Implementation-Version': project.version,
+                'Implementation-Title': 'Menu Works hosted Drippy control observer - not for distribution',
+                'Premain-Class': 'dev.anya.themenuworks.drippyprobe.DrippyProbe',
+                'Can-Redefine-Classes': 'false',
+                'Can-Retransform-Classes': 'false')
     }
 }
 tasks.register('apiSignatures') {

@@ -4,12 +4,13 @@ on:
     branches: [feature/title-editor]
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: menu-works-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   verify:
-    if: github.event.repository.private == false
+    if: github.event.repository.private == false && !contains(github.event.head_commit.message, '[drippy-control]')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -74,3 +75,48 @@ jobs:
           name: menu-works-evidence-${{ github.run_id }}-${{ github.sha }}
           path: build/evidence/
           if-no-files-found: warn
+  drippy_control:
+    if: github.event.repository.private == false && contains(github.event.head_commit.message, '[drippy-control]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+          cache-read-only: true
+      - name: Reuse exact successful product and evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: menu-works-evidence-46610192794-d68c9ba8bea14d8fb6ac6107ca5d7f9349dd6f3c
+          run-id: 46610192794
+          github-token: ${{ github.token }}
+          path: build/reused-evidence
+      - name: Compile only the disposable comparison observer
+        run: |
+          python3 -m py_compile tools/drippy_control.py
+          gradle --no-daemon drippyAcceptanceJar
+      - name: Virtual display dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb xauth x11-utils imagemagick libgl1-mesa-dri libglx-mesa0
+      - name: Original Drippy provider and unchanged Menu Works coexistence
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          ALSOFT_DRIVERS: 'null'
+        run: |
+          timeout 1050s xvfb-run -a -s '-screen 0 1920x1080x24' python3 tools/drippy_control.py
+      - name: Stage only this comparison and prior-evidence references
+        if: always()
+        run: python3 tools/drippy_control.py index
+      - name: Original comparison evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: menu-works-drippy-control-${{ github.run_id }}-${{ github.sha }}
+          path: build/drippy-evidence/
+          if-no-files-found: error

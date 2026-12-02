@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.anya.themenuworks.drippyverification.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["LoadingOverlayObservationMixin"],
+  "injectors": {"defaultRequire": 1}
+}
