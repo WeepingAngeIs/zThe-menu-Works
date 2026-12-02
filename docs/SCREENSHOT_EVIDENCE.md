@@ -1,5 +1,31 @@
 # Screenshot evidence
 
+## Focused music coexistence: 21 new and 176 reused original captures
+
+[Run 46834582789](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/46834582789)
+passed at harness commit `3509bd4302ac7d759b2a7cc437034b80980e3b4f`, using the
+unchanged beta.2 JAR and product source/hash recorded below. The single
+[audio evidence artifact](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/46834582789/artifacts/15582181897)
+contains **197 original in-game captures**: 21 new UI/loading originals plus
+the prior 176 preserved with their own run identities. It also contains 17
+original 2.5-second recordings of safe synthetic audio from a private virtual
+output sink, source counts, measured frequencies, labelled logs, exact input
+locks and the product JAR. All 360 indexed payload hashes were checked after
+download. No music or upstream dependency JAR is redistributed.
+
+The new images document the real native title, F8 editor/preview, saved title,
+native Options, resource editor, actual resource reload, music-suppression
+context and F6 fallback. They are UI evidence, not proof of sound. There is no
+new early-window image: actual-provider screenshots from the prior green batch
+are reused unchanged. No headless test has a screenshot, and no completed
+headless/display/failure suite was rerun.
+
+See [the exact audio report and image map](AUDIO_COEXISTENCE.md) for the known
+FancyMenu/CRMP dual-owner conflict, unchanged JAR and ZIP hashes, initial failed
+observer run, and the isolated still where the title decoration is absent.
+The demonstration uses original project art; no FancyMenu/Miku pack art was
+copied. This batch does not establish private-pack migration or mod removability.
+
 ## Same-JAR loading and original Drippy comparison: 176 original captures
 
 The final focused comparison passed

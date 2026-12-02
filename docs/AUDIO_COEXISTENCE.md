@@ -72,10 +72,83 @@ No headless unit test has a screenshot. Prior green unit logs are reused.
 No physical-speaker or human listening test, private pack reproduction, current
 live profile assertion or complete FancyMenu/Drippy replacement is implied.
 
-## Status
+## Completed result
 
-The focused checks must complete on GitHub before their outcomes are claimed.
-The current candidate remains the exact previously delivered beta.2 binary.
+[Run 46834582789](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/46834582789)
+completed successfully at observer/workflow commit
+`3509bd4302ac7d759b2a7cc437034b80980e3b4f`. Both product JARs remained byte-for-byte
+unchanged. No production source, bootstrap selection mechanism, loading overlay
+or playback engine was modified.
+
+| Disposable case | Actual output and source evidence | Result |
+|---|---|---|
+| Original stack + CRMP, FancyMenu track configured; Menu Works absent | 440 Hz + 660 Hz; exactly one CRMP voice and one FancyMenu source | Existing dual ownership reproduced |
+| Exact Menu Works + CRMP + original stack; FancyMenu track empty in fixture | 440 Hz only; exactly one CRMP voice, zero FancyMenu music sources | Single-owner coexistence passed in all eight sampled UI states |
+| Same exact stack with FancyMenu track configured | 440 Hz + 660 Hz; exactly one CRMP voice and one FancyMenu source | Same dual ownership reproduced in all eight sampled UI states |
+
+The eight states were native title, F8 editor, P preview, saved custom title,
+native Options, return after actual resource reload, vanilla-music suppression,
+and F6 vanilla fallback. CRMP's voice start count stayed at one through the editor,
+preview, title opt-in and Options round trip, then became two after the actual
+sound-engine reload. The 997 Hz vanilla probe was cancelled before playback;
+no sampled recording contained that tone and no recording clipped.
+
+Each of the 17 original 2.5-second PCM recordings has frequency measurements
+and 42–47 independently observed audio-channel samples during its analysis
+interval. Screenshot appearance alone is not used as sound evidence. The new
+runtime also recorded the actual selected provider classes: original Drippy
+in the baseline and Menu Works BootstrapWindow in the two product cases.
+No new early-window screenshot is claimed by this audio run.
+
+The delivered candidate therefore has **passing single-owner audio behavior and
+a known external music-ownership conflict** when both independent menu players
+are configured. The combined index labels this
+`PASS_WITH_KNOWN_EXTERNAL_MUSIC_CONFLICT`; a green verification job is not a
+claim that two simultaneous menu tracks are desired or fixed. No live music
+setting was changed and no loading-mod removal is proposed.
+
+## Exact consolidated evidence
+
+One [named artifact](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/46834582789/artifacts/15582181897):
+
+`menu-works-audio-evidence-46834582789-3509bd4302ac7d759b2a7cc437034b80980e3b4f`
+
+- Original ZIP: **22,176,715 bytes**; SHA-256
+  `e08333653affd813cf970b8e7d5a2cb7c2eb525e17d63790416fcbd6bced77d4`.
+- **21 new original in-game PNGs**, **17 original PCM clips**, JSON source-count
+  checks, measured tone spectra, labelled log extracts, input/dependency locks,
+  and the exact beta.2 JAR under `libs/`.
+- **176 prior original captures** and their reports retained byte-for-byte under
+  `reused-green-46816977913/`: **197 in-game captures total**. Two other PNGs in
+  that reused directory are source fixtures, not screenshots.
+- `AUDIO-INDEX.json` binds all **360 indexed payloads** to hashes, source run and
+  product. Those payload hashes and the original ZIP digest were checked after
+  download; none differed.
+
+New capture paths are `<scenario>/<capture>.png`. Both Menu Works scenarios have
+`native-title`, `title-editor`, `editor-preview`, `custom-title`, `native-options`,
+`resource-editor`, `actual-resource-reload`, `after-resource-reload`,
+`vanilla-suppressed` and `vanilla-fallback`. `baseline-dual/native-title.png` is
+the original-stack control. Each scenario's `observer-result.json` records exact
+capture timestamps, UI class, stage, and limited scope.
+
+### Remaining limits
+
+The private current Unyielding music/configuration and missing actual Miku asset
+were not available to this fixture; physical speakers, Windows audio behavior
+and Cobblemon world/battle transitions were not tested here. Whole-process RSS
+was sampled (approximately 1.39–2.03 GiB across the three clients); this is not a
+mod-only memory measurement or a latency benchmark.
+
+FancyMenu's visible toolbar still partly covers the extra top-right title
+shortcut; the registered F8 entry path passed. One raw still,
+`menuworks-single-owner/custom-title.png`, does not show the animated decoration,
+while that case's preview, resource-loading and after-reload originals do.
+This audio pass did not collect a frame series to diagnose that isolated visual
+observation or re-certify animation continuity. The originals remain unedited;
+the previously verified viewport/animation matrix retains its original scope.
+
+## Observer correction history
 
 Initial observer run [46833688477](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/46833688477)
 was incomplete: its first recordings preceded FancyMenu's actual delayed source
