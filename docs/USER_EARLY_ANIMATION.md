@@ -137,6 +137,11 @@ new missing/corrupt-file native-window recovery capture. Existing recovery
 evidence retains its original candidate/run scope; it is not relabelled as this
 beta.4 cold test.
 
+Subsequent exact-candidate rendered malformed-file recovery is recorded separately
+in [USER_EARLY_NEGATIVE.md](USER_EARLY_NEGATIVE.md), run 46991138110. That result
+does not change this run's original positive/headless evidence or add a rendered
+missing-file case.
+
 The client process was observed for 23.553 seconds through exit; peak sampled RSS
 was 1268068 KiB for the whole JVM. The local decoded frames occupied 16384 bytes.
 These are disposable software-rendered fixture observations, not a per-mod memory
