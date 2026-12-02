@@ -36,6 +36,11 @@ sourceSets {
         compileClasspath += sourceSets.main.compileClasspath
         runtimeClasspath += sourceSets.main.compileClasspath
     }
+    audioAcceptance {
+        // Observe reused, exact production binaries without rebuilding either mod.
+        compileClasspath += sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.compileClasspath
+    }
 }
 dependencies {
     bootstrapCompileOnly('net.neoforged.fancymodloader:loader:4.0.44') { transitive = false }
@@ -124,6 +129,14 @@ tasks.register('drippyAcceptanceJar', Jar) {
                 'Can-Redefine-Classes': 'false',
                 'Can-Retransform-Classes': 'false')
     }
+}
+tasks.register('audioAcceptanceJar', Jar) {
+    group = 'verification'
+    description = 'Compiles the disposable sound coexistence observer only; never shipped.'
+    dependsOn tasks.named('audioAcceptanceClasses')
+    archiveFileName.set('menu-works-audio-observer.jar')
+    destinationDirectory.set(layout.buildDirectory.dir('audio-acceptance'))
+    from(sourceSets.audioAcceptance.output)
 }
 tasks.register('apiSignatures') {
     dependsOn classes
