@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   verify:
-    if: github.event.repository.private == false && !contains(github.event.head_commit.message, '[drippy-control]') && !contains(github.event.head_commit.message, '[audio-control]') && !contains(github.event.head_commit.message, '[handoff-control]') && !contains(github.event.head_commit.message, '[native-input]') && !contains(github.event.head_commit.message, '[toolbar-fix]') && !contains(github.event.head_commit.message, '[loading-beta3]') && !contains(github.event.head_commit.message, '[bootstrap-asset]')
+    if: github.event.repository.private == false && !contains(github.event.head_commit.message, '[drippy-control]') && !contains(github.event.head_commit.message, '[audio-control]') && !contains(github.event.head_commit.message, '[handoff-control]') && !contains(github.event.head_commit.message, '[native-input]') && !contains(github.event.head_commit.message, '[toolbar-fix]') && !contains(github.event.head_commit.message, '[loading-beta3]') && !contains(github.event.head_commit.message, '[bootstrap-asset]') && !contains(github.event.head_commit.message, '[user-early]')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -456,4 +456,48 @@ jobs:
         with:
           name: menu-works-bootstrap-asset-evidence-${{ github.run_id }}-${{ github.sha }}
           path: build/bootstrap-asset-evidence/
+          if-no-files-found: error
+  user_early:
+    if: github.event.repository.private == false && contains(github.event.head_commit.message, '[user-early]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+          cache-read-only: true
+      - name: Reuse exact passing beta.4 JAR and all original batch evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: menu-works-bootstrap-asset-evidence-46968115043-7e880e9871ec654ef289e010e518e55e58012e33
+          run-id: 46968115043
+          github-token: ${{ github.token }}
+          path: build/reused-beta4-bootstrap
+      - name: Compile disposable local-animation observer only
+        run: |
+          python3 -m py_compile tools/user_early_control.py tools/drippy_control.py
+          gradle --no-daemon drippyAcceptanceJar
+      - name: Existing approved virtual display and capture dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends xvfb xauth x11-utils imagemagick libgl1-mesa-dri libglx-mesa0
+      - name: Exact-JAR local-file gates and one focused cold launch
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          ALSOFT_DRIVERS: 'null'
+        run: timeout 600s xvfb-run -a -s '-screen 0 1920x1080x24' python3 tools/user_early_control.py
+      - name: Consolidate original user-file captures and unchanged prior batch
+        if: always()
+        run: python3 tools/user_early_control.py index
+      - name: One named exact-candidate user-animation evidence artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: menu-works-user-early-evidence-${{ github.run_id }}-${{ github.sha }}
+          path: build/user-early-evidence/
           if-no-files-found: error

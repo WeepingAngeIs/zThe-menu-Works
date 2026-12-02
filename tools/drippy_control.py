@@ -765,10 +765,22 @@ def terminate(process: subprocess.Popen) -> None:
 
 def launch(scenario: str, manifests: list[dict], libraries: list[str], assets: Path, asset_index: str,
            product: Path, dependencies: list[Path], fixtures: list[Path], *,
-           loading_layout: Path | None = None, cold_only: bool = False) -> dict:
+           loading_layout: Path | None = None, cold_only: bool = False,
+           bootstrap_layout: Path | None = None, bootstrap_asset: Path | None = None) -> dict:
     if cold_only and scenario != "menuworks-with-drippy":
         raise ValueError("Cold-only observation is restricted to the approved provider-competition case")
+    if bootstrap_layout is not None or bootstrap_asset is not None:
+        if not (cold_only and scenario == "menuworks-with-drippy" and bootstrap_layout is not None and bootstrap_asset is not None):
+            raise ValueError("A local early fixture requires the single provider-competition cold observation")
+        for source, cap in ((bootstrap_layout, 65536), (bootstrap_asset, 65536)):
+            if not safe(source).is_file() or source.stat().st_size > cap:
+                raise ValueError("Local early fixture is missing or exceeds its bound")
     game, evidence, title = prepare(scenario, product, dependencies, fixtures, loading_layout)
+    if bootstrap_layout is not None:
+        target = game / "config/themenuworks"
+        (target / "assets/ci").mkdir(parents=True)
+        shutil.copyfile(bootstrap_layout, target / "bootstrap-layout.json")
+        shutil.copyfile(bootstrap_asset, target / "assets/ci/user-early.gif")
     values = {"auth_player_name": "DrippyControlCI", "version_name": launcher.VERSION,
               "game_directory": str(game), "auth_uuid": "00000000-0000-4000-8000-000000000000",
               "auth_access_token": "0", "clientid": "0", "auth_xuid": "0", "user_type": "legacy",
@@ -796,6 +808,8 @@ def launch(scenario: str, manifests: list[dict], libraries: list[str], assets: P
                     "-Dthemenuworks.expectedVersion=" + PRODUCT_VERSION]
     if cold_only:
         command += ["-Dthemenuworks.drippy.coldOnly=true"]
+    if bootstrap_layout is not None:
+        command += ["-Dthemenuworks.drippy.userEarlyAsset=ci/user-early.gif"]
     command += launcher.arguments(manifests, "jvm", values) + [main_class] + game_args
     environment = dict(os.environ)
     for name in ("MOD_CLASSES", "MOD_FOLDERS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS"):
@@ -808,8 +822,10 @@ def launch(scenario: str, manifests: list[dict], libraries: list[str], assets: P
                 "expectedProviderSha256": PRODUCT_SHA256 if selected_menuworks else DEPENDENCIES[0]["sha256"],
                 "expectedWindowTitle": title,
                 "captureMethod": "Untouched external X11 window pixels with same-process pre/post live-provider samples",
-                "scope": ("Menu Works selected with the complete original Drippy stack still installed; original built-in fixture"
+                "scope": ("Menu Works selected with the complete original Drippy stack still installed; original local-file animation fixture"
+                          if bootstrap_layout is not None else "Menu Works selected with the complete original Drippy stack still installed; original built-in fixture"
                           if selected_menuworks else "Original Drippy 3.1.5 early renderer using explicitly labelled original procedural CI assets"),
+                "userEarlyAsset": "ci/user-early.gif" if bootstrap_layout is not None else None,
                 "artificialClientPause": False, "coldOnly": cold_only, "attempts": 0, "phaseRacesRejected": 0,
                 "peakObservedResidentKiB": 0, "memoryScope": "Whole client JVM sampled RSS; not mod-only memory",
                 "startedUtc": utc()}

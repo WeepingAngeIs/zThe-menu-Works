@@ -11,6 +11,7 @@ import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.HexFormat;
+import java.util.BitSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -48,6 +49,10 @@ public final class DrippyProbe {
             String wanted = required("themenuworks.drippy.expectedProvider");
             require(wanted.equals("drippy_early_window") || wanted.equals("menuworks_early"), "Unexpected provider expectation");
             String expectedClass = wanted.equals("drippy_early_window") ? DRIPPY : MENUWORKS;
+            String userReference = System.getProperty("themenuworks.drippy.userEarlyAsset", "");
+            require(userReference.isEmpty() || userReference.equals("ci/user-early.gif") && wanted.equals("menuworks_early"),
+                    "Unexpected user-animation fixture reference");
+            UserAnimation userAnimation = userReference.isEmpty() ? null : new UserAnimation(userReference);
             String prefix = wanted.equals("drippy_early_window") ? "themenuworks.drippy." : "themenuworks.";
             Path expected = Path.of(required(prefix + "expectedJar")).toRealPath();
             String expectedHash = required(prefix + "expectedSha256");
@@ -135,16 +140,24 @@ public final class DrippyProbe {
                     for (String key : new String[]{"phase", "customEarlyFrames", "nativeEarlyFrames", "handoffStarted", "handedOff", "firstCustomEpochMillis"}) {
                         last.put(key, diagnostics.get(key));
                     }
-                    require(!Boolean.TRUE.equals(diagnostics.get("failed")), "Selected Menu Works early decoration failed");
+                    boolean failed = Boolean.TRUE.equals(diagnostics.get("failed"));
+                    if (userAnimation == null) require(!failed, "Selected Menu Works early decoration failed");
+                    else {
+                        last.put("userAnimation", userAnimation.snapshot(provider, diagnostics));
+                        last.put("nativeFallbackObserved", failed && ((Number) diagnostics.get("nativeEarlyFrames")).longValue() >= 3);
+                    }
                     early = "early".equals(diagnostics.get("phase"))
                             && !Boolean.TRUE.equals(diagnostics.get("handoffStarted"))
-                            && ((Number) diagnostics.get("customEarlyFrames")).longValue() >= 3;
+                            && ((Number) diagnostics.get(failed && userAnimation != null ? "nativeEarlyFrames" : "customEarlyFrames")).longValue() >= 3;
                     handedOff = earlySeen && Boolean.TRUE.equals(diagnostics.get("handedOff"));
                 }
                 earlySeen |= early;
                 last.put("earlyObserved", earlySeen);
                 last.put("handoffObserved", handedOff);
                 last.put("status", handedOff ? "HANDED_OFF" : early ? "OBSERVING" : "WAITING_FOR_EARLY_FRAME");
+                if (Boolean.TRUE.equals(last.get("nativeFallbackObserved"))) {
+                    last.put("status", handedOff ? "NATIVE_FALLBACK_HANDED_OFF" : "OBSERVING_NATIVE_FALLBACK");
+                }
                 atomicJson(output, last);
                 if (handedOff) return;
                 Thread.sleep(40);
@@ -160,6 +173,52 @@ public final class DrippyProbe {
             if (output != null) try { atomicJson(output, last); } catch (Exception ignored) { }
             System.err.println("[MenuWorksDrippyProbe] " + failure);
             // Terminal failure: never overwrite it with a later successful sample.
+        }
+    }
+
+    /** Read-only texture state, because beta.4's public animation counter only names the built-in orbit. */
+    private static final class UserAnimation {
+        private final String reference;
+        private final BitSet observedFrames = new BitSet(8);
+        private Map<String, Object> decoded = Map.of();
+        private Object seenAsset;
+        UserAnimation(String reference) { this.reference = reference; }
+
+        Map<String, Object> snapshot(Object provider, Map<?, ?> diagnostics) throws Exception {
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("reference", reference);
+            result.put("source", "Read-only packaged renderer texture under its existing frame mutex; no GL calls or state changes");
+            Object mutex = field(provider.getClass(), "frameMutex").get(provider);
+            synchronized (mutex) {
+                Object renderer = field(provider.getClass(), "renderer").get(provider);
+                result.put("rendererPresent", renderer != null);
+                if (renderer != null) {
+                    Map<?, ?> textures = (Map<?, ?>) field(renderer.getClass(), "textures").get(renderer);
+                    result.put("textureCount", textures.size());
+                    result.put("builtinTexturePresent", textures.containsKey("builtin:orbit.gif"));
+                    Object texture = textures.get(reference);
+                    require(texture != null && textures.size() == 1, "Renderer did not use the single expected local fixture");
+                    int uploaded = field(texture.getClass(), "uploadedFrame").getInt(texture);
+                    result.put("uploadedFrame", uploaded);
+                    if ("early".equals(diagnostics.get("phase")) && !Boolean.TRUE.equals(diagnostics.get("failed"))
+                            && ((Number) diagnostics.get("customEarlyFrames")).longValue() >= 3 && uploaded >= 0) {
+                        require(uploaded < 4, "Unexpected fixture animation index");
+                        observedFrames.set(uploaded);
+                    }
+                    Object asset = field(texture.getClass(), "asset").get(texture);
+                    if (seenAsset == null) {
+                        seenAsset = asset;
+                        decoded = UserEarlyAssetProbe.describe(asset);
+                    } else require(seenAsset == asset, "Early fixture asset identity changed");
+                }
+            }
+            result.putAll(decoded);
+            // Handoff can dispose the renderer between samples; retain only the
+            // proven input identity, without inventing a current uploaded frame.
+            if (seenAsset != null) result.put("builtinTexturePresent", false);
+            result.put("observedEarlyFrameIndices", observedFrames.stream().boxed().toList());
+            result.put("distinctObservedEarlyFrames", observedFrames.cardinality());
+            return result;
         }
     }
 
@@ -196,7 +255,7 @@ public final class DrippyProbe {
         return HexFormat.of().formatHex(digest.digest());
     }
 
-    private static void atomicJson(Path output, Map<String, Object> value) throws Exception {
+    static void atomicJson(Path output, Map<String, Object> value) throws Exception {
         String text = json(value) + "\n";
         require(text.length() <= 65536, "Provider snapshot exceeds its bound");
         Path temporary = output.resolveSibling(output.getFileName() + ".tmp");
