@@ -76,3 +76,11 @@ live profile assertion or complete FancyMenu/Drippy replacement is implied.
 
 The focused checks must complete on GitHub before their outcomes are claimed.
 The current candidate remains the exact previously delivered beta.2 binary.
+
+Initial observer run [46833688477](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/46833688477)
+was incomplete: its first recordings preceded FancyMenu's actual delayed source
+start, and its next-stage settlement guard rejected the final negative-control
+recording. The preserved product completed title/editor entry and real resource
+reload. The continuation waits for observed FancyMenu playback and ordinary
+settled frames; it changes no product code. Original partial captures remain
+identified by that failed run and are not presented as a passed batch.

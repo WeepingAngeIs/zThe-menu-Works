@@ -245,6 +245,22 @@ def launch(scenario: str, setup, product: Path, music: Path, dependencies: list[
             errors.append("CRMP fixture absent, vanilla leaked or PCM clipped: " + row["name"])
         if row["tonePresent"]["660"] != (scenario != "menuworks-single-owner"):
             errors.append("Observed FancyMenu fixture differs from frozen configuration: " + row["name"])
+    # Correlate independent engine observations with each bounded recording,
+    # rather than inferring voice counts from a tone's amplitude alone.
+    samples = read(evidence / "channel-samples.json") if (evidence / "channel-samples.json").is_file() else []
+    channel_checks = []
+    for row in pcm:
+        relevant = [sample for sample in samples if row["captureStartedEpochMillis"] + 500 <= sample["epochMillis"] <= row["captureEndedEpochMillis"]]
+        voice_counts = [sum(item.get("class") == "dev.anya.crmp.client.MusicVoice" for item in sample["playing"]) for sample in relevant]
+        fancy_counts = [sum(item.get("owner") == "FancyMenu direct OpenAL" for item in sample["playing"]) for sample in relevant]
+        other_counts = [sum(item.get("owner") == "Minecraft SoundManager" and item.get("class") != "dev.anya.crmp.client.MusicVoice" for item in sample["playing"]) for sample in relevant]
+        okay = len(relevant) >= 20 and min(voice_counts, default=0) == max(voice_counts, default=0) == 1 and max(other_counts, default=1) == 0
+        okay = okay and min(fancy_counts, default=-1) == max(fancy_counts, default=-1) == int(scenario != "menuworks-single-owner")
+        channel_checks.append({"recording": row["name"], "samples": len(relevant), "status": "PASS" if okay else "FAIL",
+                               "maximumCrmpVoices": max(voice_counts, default=0), "maximumFancyVoices": max(fancy_counts, default=0),
+                               "maximumOtherMinecraftMusicVoices": max(other_counts, default=0)})
+        if not okay: errors.append("Actual playing-source ownership differs during recording: " + row["name"])
+    dump(evidence / "channel-ownership-checks.json", {**provenance(), "checks": channel_checks})
     result = {**provenance(), "scenario": scenario, "status": "PASS" if not errors else "FAIL", "errors": errors,
               "observerStatus": observer.get("status", "MISSING"), "clientExitCode": process.returncode,
               "recordings": len(pcm), "originalScreenshots": len(list(evidence.glob("*.png"))),
@@ -337,7 +353,7 @@ def main() -> None:
     subprocess.run(["pulseaudio", "--daemonize=yes", "--exit-idle-time=-1", "--use-pid-file=no", "--disable-shm=yes", "-n",
                     "--log-target=file:" + str(pulse / "daemon.log"),
                     "--load=module-native-protocol-unix socket=" + str(pulse / "native") + " auth-anonymous=1",
-                    "--load=module-null-sink sink_name=menuworks_ci rate=48000 channels=2"], check=True, timeout=15)
+                    "--load=module-null-sink sink_name=menuworks_ci rate=48000 channels=2 sink_properties=device.description=MenuWorks_CI_Output"], check=True, timeout=15)
     subprocess.run(["pactl", "set-default-sink", "menuworks_ci"], check=True, timeout=10)
     info = subprocess.run(["pactl", "list", "short", "sinks"], check=True, capture_output=True, text=True, timeout=10).stdout
     dump(ROOT / "build/audio-control/virtual-output.json", {**provenance(), "backend": "PulseAudio isolated virtual output sink",

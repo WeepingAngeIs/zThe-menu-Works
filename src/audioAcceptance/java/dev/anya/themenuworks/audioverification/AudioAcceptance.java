@@ -198,7 +198,8 @@ public final class AudioAcceptance {
                 enter(nextAfterSample); return;
             }
             if (stage == 0) {
-                if (!(mc.screen instanceof TitleScreen) || !settled(150) || !voice()) return;
+                if (!(mc.screen instanceof TitleScreen) || !settled(150) || !voice() || !fancyReady()) return;
+                REPORT.put("firstAudibleControlTick", ticks);
                 require(Boolean.TRUE.equals(Class.forName(GLOBAL).getMethod("hasCustomMenuMusicTracks").invoke(null)) == dual, "FancyMenu track configuration was not applied");
                 sample("native-title", product ? 10 : 90);
             } else if (stage == 10) {
@@ -240,13 +241,16 @@ public final class AudioAcceptance {
                 startsBeforeReload = count("starts"); customFramesBeforeReload = ((Number) loadingDiagnostics().get("customFrames")).longValue();
                 CHANNELS.clear(); reload = mc.reloadResourcePacks(); enter(31);
             } else if (stage == 31) {
-                if (!reload.isDone() || !screen(WORKS) || !settled(150) || !voice()) return;
+                if (!reload.isDone() || !screen(WORKS) || !settled(150) || !voice() || !fancyReady()) return;
                 reload.join(); require(reloadFrames > 0 && reloadCaptured, "Actual reload lacked a final-frame capture");
                 require(((Number) loadingDiagnostics().get("customFrames")).longValue() > customFramesBeforeReload, "Preserved later overlay did not render");
                 require(count("starts") > startsBeforeReload, "CRMP did not resume after actual sound-engine reload");
                 check("actual-reload-audio-recovery", "Actual reload future completed; unchanged later overlay rendered; CRMP resumed on the real audio engine");
                 sample("after-resource-reload", 40);
             } else if (stage == 40) {
+                // The preceding recording acknowledgement just entered this
+                // stage. Let ordinary frames settle before probing or sampling.
+                if (!settled(3) || !voice() || !fancyReady()) return;
                 SoundInstance probe = SimpleSoundInstance.forMusic(SoundEvent.createVariableRangeEvent(ResourceLocation.parse("minecraft:music.menu")));
                 long before = count("suppressedVanilla"); mc.getSoundManager().play(probe);
                 require(count("suppressedVanilla") == before + 1 && Boolean.TRUE.equals(CANCELLED.get(probe)) && !mc.getSoundManager().isActive(probe), "Vanilla music suppression failed");
@@ -293,6 +297,13 @@ public final class AudioAcceptance {
     }
     private static void enter(int next) { stage = next; stageTick = ticks; }
     private static boolean voice() throws Exception { Map<String, Object> d = diagnostics(); return Boolean.TRUE.equals(d.get("voicePlaying")) && "crmp:menu".equals(d.get("sound")) && !Boolean.TRUE.equals(d.get("resourcesChanging")); }
+    private static boolean fancyReady() {
+        if (!dual) return true;
+        Object stamp = latestSample.get("epochMillis");
+        if (!(stamp instanceof Number time) || System.currentTimeMillis() - time.longValue() > 500) return false;
+        Object playing = latestSample.get("playing");
+        return playing instanceof List<?> list && list.stream().anyMatch(item -> item instanceof Map<?, ?> row && "FancyMenu direct OpenAL".equals(row.get("owner")));
+    }
     private static long count(String key) throws Exception { return ((Number) diagnostics().get(key)).longValue(); }
     @SuppressWarnings("unchecked") private static Map<String, Object> diagnostics() throws Exception { return new LinkedHashMap<>((Map<String, Object>) Class.forName(CRMP).getMethod("diagnostics").invoke(null)); }
     @SuppressWarnings("unchecked") private static Map<String, Object> loadingDiagnostics() throws Exception {
