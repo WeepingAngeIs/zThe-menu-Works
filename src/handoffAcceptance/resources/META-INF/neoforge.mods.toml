@@ -1,0 +1,22 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="All Rights Reserved"
+[[mods]]
+modId="themenuworks_handoff_acceptance"
+version="1.0.0"
+displayName="Menu Works disposable hosted beta.3 handoff observer (not shipped)"
+description='''Read-only audio telemetry and real UI input driver. No playback engine or replacement loading renderer.'''
+[[mixins]]
+config="themenuworks.handoff-acceptance.mixins.json"
+[[dependencies.themenuworks_handoff_acceptance]]
+modId="crmp"
+type="required"
+versionRange="[0.1.0-beta.3]"
+ordering="AFTER"
+side="CLIENT"
+[[dependencies.themenuworks_handoff_acceptance]]
+modId="fancymenu"
+type="required"
+versionRange="[3.9.12]"
+ordering="AFTER"
+side="CLIENT"

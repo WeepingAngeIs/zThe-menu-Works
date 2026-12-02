@@ -41,6 +41,11 @@ sourceSets {
         compileClasspath += sourceSets.main.compileClasspath
         runtimeClasspath += sourceSets.main.compileClasspath
     }
+    handoffAcceptance {
+        // Focused beta.3 integration driver; neither approved product is rebuilt.
+        compileClasspath += sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.compileClasspath
+    }
 }
 dependencies {
     bootstrapCompileOnly('net.neoforged.fancymodloader:loader:4.0.44') { transitive = false }
@@ -137,6 +142,14 @@ tasks.register('audioAcceptanceJar', Jar) {
     archiveFileName.set('menu-works-audio-observer.jar')
     destinationDirectory.set(layout.buildDirectory.dir('audio-acceptance'))
     from(sourceSets.audioAcceptance.output)
+}
+tasks.register('handoffAcceptanceJar', Jar) {
+    group = 'verification'
+    description = 'Compiles only the disposable beta.3 handoff observer; never shipped.'
+    dependsOn tasks.named('handoffAcceptanceClasses')
+    archiveFileName.set('menu-works-handoff-observer.jar')
+    destinationDirectory.set(layout.buildDirectory.dir('handoff-acceptance'))
+    from(sourceSets.handoffAcceptance.output)
 }
 tasks.register('apiSignatures') {
     dependsOn classes
