@@ -1,5 +1,23 @@
 # Screenshot evidence
 
+## Native editor resize: 9 new, 208 reused, one retained failure diagnostic
+
+[Run 46934142009](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/46934142009)
+passed at harness commit `940b16ffaf0f9fc66d40123d8b192a1bcc0dbf3b` with the
+unchanged beta.2 candidate and all five original loading dependencies retained.
+Actual XTest F8/drag/F11/Ctrl+Z and pointer hits exercised the editor through
+1920x1080 fullscreen, windowed return and 1024x768 reflow at GUI scale 3.
+The unsaved draft/selection, bottom-right margins, shape and undo survived.
+Actual Options, Done and Quit completed afterward.
+
+The [named consolidated artifact](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/46934142009/artifacts/15635591641)
+contains nine new original full-frame captures, 208 earlier originals with
+unchanged attribution, and one separately labelled failed-pointer-attempt
+diagnostic. All 445 indexed payload sizes/hashes and the original ZIP digest
+were verified. The early-provider, previous audio/reload and headless suites
+were not rerun. See [the exact capture map, measurements and limits](NATIVE_INPUT.md).
+FancyMenu's heading/shortcut overlap remains visible and is not claimed fixed.
+
 ## Approved music beta.3 handoff: 11 new and 197 reused originals
 
 [Run 46848977553](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/46848977553)

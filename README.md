@@ -8,13 +8,15 @@ The first layout is clearly marked **Demonstration layout** and includes an orig
 
 The same unchanged candidate also passed integration with the approved **Cobblemon Reactive Music Presets 0.1.0-beta.3** through native world entry, synthetic external-music handoff, return to the custom title and resource reload. All five original loading dependencies stayed installed; the disposable fixture configured one music owner. See [the exact pair, run, 208 original captures, output recordings and private-config limits](docs/BETA3_HANDOFF.md).
 
+It also passed a **native editor resize case** with FancyMenu and both Drippy components retained: actual mouse drag, F11 fullscreen and return, 4:3 window resize, Ctrl+Z, and native Options/Done/Quit hits. The unsaved draft and corner-animation margins survived. See [the exact unchanged JAR, run, nine new original captures and remaining limits](docs/NATIVE_INPUT.md).
+
 ## Open the editor
 
 Use **Menu Works** on the title screen or press **F8**. On The Menu Works' title, **Edit** opens the same editor and **Vanilla / F6** returns to the ordinary title for the current session.
 
 If FancyMenu is installed, The Menu Works leaves its title in control initially. Opening the editor is safe to preview; **Save** explicitly enables the edited title. A previously saved `layout.json` records that choice for later launches. This does not disable FancyMenu, delete its layouts, or change its global music settings.
 
-With FancyMenu's global toolbar visible, it can partly cover the extra top-right Menu Works shortcut. **F8** is the verified editor entry path for that combination; native title controls remain available.
+With FancyMenu's global toolbar visible, it can partly cover the extra top-right Menu Works shortcut and the editor's top heading. **F8** is the verified editor entry path for that combination; the tested editor controls and native title buttons remain available.
 
 Without FancyMenu, the demonstration appears once its assets are ready. The ordinary title remains usable while work is loading.
 
