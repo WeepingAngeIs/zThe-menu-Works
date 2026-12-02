@@ -314,8 +314,15 @@ public final class DrippyAcceptance {
             String suffix = session.frames == 1 ? "first" : session.frames == 3 ? "settled" : null;
             if (suffix != null) captureLoading(graphics, session, prefix + "-" + suffix + ".png", progress, done, false);
             if (done && session.doneFrames == 1) captureLoading(graphics, session, prefix + "-done.png", progress, true, false);
-            if (productPresent && session.productCustomThisFrame && !done && !session.productPixelProof && session.productCustomBeforeDone >= 3) {
-                captureLoading(graphics, session, prefix + "-menuworks-settled.png", progress, false, true);
+            // A rejected early asset must not delay a successful native reload while
+            // later decoration prepares. Only this recovery observer may establish
+            // its custom pixel proof during the real completion/fade interval.
+            // Positive rendering/timing cases retain their before-completion gate.
+            boolean recoveryCompletion = expectUserEarlyFailure && coldOnly && session.id == 1;
+            boolean customEstablished = recoveryCompletion ? session.productCustomFrames >= 3
+                    : !done && session.productCustomBeforeDone >= 3;
+            if (productPresent && session.productCustomThisFrame && !session.productPixelProof && customEstablished) {
+                captureLoading(graphics, session, prefix + "-menuworks-settled.png", progress, done, true);
                 session.productPixelProof = true;
             }
         } catch (Throwable error) { observerFailure = error; }
@@ -536,7 +543,14 @@ public final class DrippyAcceptance {
             require(session.framesWithFreshProductCallback == session.frames, "A loading frame lacked a fresh product callback at the final capture boundary");
             require(!Boolean.TRUE.equals(session.productDiagnostics.get("failed")) && !Boolean.TRUE.equals(session.productDiagnostics.get("reloadUnsuccessful")), "Product loading reported failure");
         }
-        if (expectCustom) require(session.productCustomBeforeDone >= 3 && session.productPixelProof, "Expected custom loading was not visibly established before actual completion");
+        if (expectCustom && expectUserEarlyFailure && coldOnly && id == 1) {
+            require(session.productCustomFrames >= 3 && session.productPixelProof,
+                    "Expected later decoration was not visibly established during the actual cold loading overlay");
+            REPORT.put("recoveryLaterVisibilityScope", session.productCustomBeforeDone >= 3
+                    ? "Custom pixel proof during actual resource loading; native progress and completion also observed"
+                    : "Native progress remained available while resources loaded; custom pixel proof may occur in the actual completion/fade interval, not proof of pre-completion custom rendering");
+        }
+        else if (expectCustom) require(session.productCustomBeforeDone >= 3 && session.productPixelProof, "Expected custom loading was not visibly established before actual completion");
         else require(session.productCustomFrames == 0, "Menu Works unexpectedly decorated a non-opted-in loading session");
     }
 

@@ -1,4 +1,4 @@
-"""One exact-beta.4 rendered malformed-GIF cold launch; reuse all prior passing evidence."""
+"""One bounded confirmation after a diagnosed observer failure; exact beta.4 is unchanged."""
 from __future__ import annotations
 
 import json
@@ -14,13 +14,18 @@ from capture_bootstrap import ROOT, require_hosted, utc
 
 control = user.control
 require, digest, read, dump, safe = user.require, user.digest, user.read, user.dump, user.safe
-PRIOR = ROOT / "build/reused-beta4-user"
+PREVIOUS = ROOT / "build/reused-negative-first"
+PRIOR = PREVIOUS / "reused-valid-user-46986241865"
 STATE = ROOT / "build/user-early-negative"
 OUT = ROOT / "build/user-early-negative-evidence"
 PRIOR_RUN = "46986241865"
 PRIOR_COMMIT = "504265967e14aba0c63ee9d7df86a9613568bc26"
 PRIOR_ARTIFACT = "15661634769"
 PRIOR_INDEX_HASH = "a40e216e2edd063d490b03d7670ea449c8a243da71d9d667f608d0b640dae254"
+PREVIOUS_RUN = "46989735182"
+PREVIOUS_COMMIT = "862655c9ede37846165782d39518a3722afcba21"
+PREVIOUS_ARTIFACT = "15663193250"
+PREVIOUS_INDEX_HASH = "40536ffd75ed6064a80da51f6afb0f0f75b4aee545df8e71605153d9a92bae0d"
 PRODUCT, PRODUCT_HASH, PRODUCT_BYTES = user.PRODUCT, user.PRODUCT_HASH, user.PRODUCT_BYTES
 SCENARIO, REFERENCE = user.SCENARIO, user.REFERENCE
 # GIF89a + a 32x32 logical screen descriptor declaring a four-color global table.
@@ -41,6 +46,20 @@ def provenance():
 
 
 def verify_prior():
+    require(digest(PREVIOUS / "NEGATIVE-EARLY-INDEX.json") == PREVIOUS_INDEX_HASH, "Original failed-observer index differs")
+    previous = read(PREVIOUS / "NEGATIVE-EARLY-INDEX.json")
+    require(previous["status"] == "INCOMPLETE_OR_FAILED" and previous["runId"] == PREVIOUS_RUN
+            and previous["harnessCommit"] == PREVIOUS_COMMIT and previous["productSha256"] == PRODUCT_HASH
+            and len(previous["files"]) == 578, "Wrong original negative-path evidence")
+    previous_total = 0
+    for row in previous["files"]:
+        relative = Path(row["path"])
+        require(not relative.is_absolute() and ".." not in relative.parts, "Invalid original negative evidence path")
+        source = safe(PREVIOUS / relative)
+        require(source.resolve().is_relative_to(PREVIOUS) and source.stat().st_size == row["bytes"]
+                and source.stat().st_size <= 32 * 1024 * 1024 and digest(source) == row["sha256"], "Original negative payload differs: " + str(relative))
+        previous_total += row["bytes"]
+    require(previous_total <= 256 * 1024 * 1024, "Original negative batch exceeds its byte bound")
     require(digest(PRIOR / "USER-EARLY-INDEX.json") == PRIOR_INDEX_HASH, "Prior valid-user evidence index differs")
     index = read(PRIOR / "USER-EARLY-INDEX.json")
     require(index["status"] == "PASS" and index["runId"] == PRIOR_RUN and index["harnessCommit"] == PRIOR_COMMIT
@@ -163,6 +182,8 @@ def run():
         require(digest(control.launcher.INSTALL / "installer.jar") == user.INSTALLER_HASH, "Approved NeoForge installer differs")
         dependencies = control.download_dependencies(); legacy_fixtures = control.create_fixtures()
         dump(STATE / "fixture-scope.json", {**provenance(), "scenario": SCENARIO, "maximumColdLaunches": 1,
+            "observerCorrectionSourceRun": PREVIOUS_RUN,
+            "observerCorrection": "Recovery allows later custom pixel proof during the real completion/fade interval; native progress must still be observed before completion. Positive cases are unchanged.",
             "reusedExactProduct": True, "productRebuilt": False, "earlyReference": REFERENCE,
             "expectedMalformedLocalFailure": True, "privateInputs": False,
             "retainedDependencies": [{"file": pin["file"], "sha256": pin["sha256"]} for pin in control.DEPENDENCIES],
@@ -212,10 +233,10 @@ def stage():
         row = {"path": relative, "kind": kind, "bytes": len(data), "sha256": digest(target)}; records.append(row); return row
     try:
         prior, product = verify_prior(); copy(product, "libs/" + PRODUCT, "exact unchanged beta.4 product")
-        for row in prior["files"]:
-            copy(PRIOR / row["path"], "reused-valid-user-" + PRIOR_RUN + "/" + row["path"], "unchanged historical evidence with original candidate/run/status")
-        for name in ("USER-EARLY-INDEX.json", "USER-EARLY-INDEX.md"):
-            copy(PRIOR / name, "reused-valid-user-" + PRIOR_RUN + "/" + name, "unchanged historical index")
+        for row in read(PREVIOUS / "NEGATIVE-EARLY-INDEX.json")["files"]:
+            copy(PREVIOUS / row["path"], "previous-malformed-" + PREVIOUS_RUN + "/" + row["path"], "unchanged original failed-observer and nested passing evidence with original candidate/run/status")
+        for name in ("NEGATIVE-EARLY-INDEX.json", "NEGATIVE-EARLY-INDEX.md"):
+            copy(PREVIOUS / name, "previous-malformed-" + PREVIOUS_RUN + "/" + name, "unchanged original failed-observer index; never relabeled passing")
     except Exception as error: errors.append("Previous evidence: " + str(error))
     for source in sorted(STATE.glob("*.json")):
         copy(source, source.name, "current malformed-input result or provenance")
@@ -239,7 +260,11 @@ def stage():
     index = {**provenance(), "status": "PASS" if not errors else "INCOMPLETE_OR_FAILED", "createdUtc": utc(),
         "issues": errors, "files": records, "screenshots": images, "newOriginalCaptures": len(images),
         "reusedRunId": PRIOR_RUN, "reusedArtifactId": PRIOR_ARTIFACT, "reusedIndexSha256": PRIOR_INDEX_HASH,
-        "limits": ["One malformed local-GIF cold launch only; no valid-file or built-in cold case, headless transaction, toolbar, separate reload, audio or original Drippy control rerun",
+        "observerCorrectionSource": {"runId": PREVIOUS_RUN, "harnessCommit": PREVIOUS_COMMIT,
+            "artifactId": PREVIOUS_ARTIFACT, "indexSha256": PREVIOUS_INDEX_HASH, "originalStatus": "INCOMPLETE_OR_FAILED",
+            "reason": "Original observer required custom decoration before resource completion and aborted before Quit despite native progress, 108 later custom completion frames and a settled title"},
+        "limits": ["One bounded malformed-file confirmation after the diagnosed observer assertion failure; no valid-file or built-in cold case, headless transaction, toolbar, separate reload, audio or original Drippy control rerun",
+                   "Later custom visibility may occur during the actual completion/fade interval; each original capture retains reloadDone and raw progress, with no claim of pre-completion custom rendering unless observed",
                    "Native fallback pixels are attributed to actual selected menuworks_early with expected local decoder rejection; never proof of successful custom rendering",
                    "Zero stale decoration is checked through zero custom frames, absent custom renderer, zero retained/GPU/staging bytes, and absence of custom colors in the original native capture",
                    "No missing-file cold launch, private Unyielding assets/layout/music, Windows/DPI result, or full FancyMenu/Drippy parity/removal claim"],

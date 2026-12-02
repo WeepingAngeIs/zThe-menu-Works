@@ -515,13 +515,13 @@ jobs:
         with:
           gradle-version: '8.14.3'
           cache-read-only: true
-      - name: Reuse exact beta.4 JAR, valid-file captures and prior batch
+      - name: Reuse exact beta.4 and original failed-observer evidence with nested passing batch
         uses: actions/download-artifact@v4
         with:
-          name: menu-works-user-early-evidence-46986241865-504265967e14aba0c63ee9d7df86a9613568bc26
-          run-id: 46986241865
+          name: menu-works-user-early-negative-evidence-46989735182-862655c9ede37846165782d39518a3722afcba21
+          run-id: 46989735182
           github-token: ${{ github.token }}
-          path: build/reused-beta4-user
+          path: build/reused-negative-first
       - name: Compile disposable expected-rejection observer only
         run: |
           python3 -m py_compile tools/user_early_negative_control.py tools/user_early_control.py tools/drippy_control.py
