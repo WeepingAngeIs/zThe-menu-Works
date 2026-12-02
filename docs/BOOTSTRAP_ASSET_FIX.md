@@ -83,8 +83,131 @@ JUnit results, archive comparison, launch logs, actual original captures and
 untouched prior evidence with its own attribution. No old or stock screenshot
 can serve as proof of the new early phase. No retry is built into this job.
 
-## Result
+## Result: the focused candidate passed
 
-Pending the single hosted observation. Loading-screen replacement remains on hold
-until its real result is recorded. There is no recommendation to remove either
-legacy loading component or FancyMenu and no claim of private Unyielding parity.
+The single hosted attempt completed successfully:
+
+| Identity | Exact value |
+| --- | --- |
+| Build and tested commit | `7e880e9871ec654ef289e010e518e55e58012e33` |
+| Run | [46968115043, attempt 1](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/46968115043) |
+| Job and original logs | [143774747626, bootstrap_asset](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/46968115043/job/143774747626) |
+| Candidate | `the-menu-works-neoforge-1.21.1-0.3.0-beta.4.jar` |
+| JAR bytes | 210635 |
+| JAR SHA-256 | `aacc6777791c30f960dccf9901faf9a1dd11a21777e6a650304e13aff6496840` |
+| Runtime observed | Minecraft 1.21.1, NeoForge 21.1.249, FML 4.0.44, Java 21.0.13.1 |
+
+The standard GitHub-hosted `ubuntu-24.04` job compiled and packaged the new JAR,
+passed all **14** focused asset checks, then launched that exact package **once**.
+All other jobs were skipped. There was no retry of this candidate or beta.3.
+
+### Decode work versus scheduling: measured scope
+
+The build-only, fresh-JVM ImageIO probe decoded the exact original GIF successfully
+in **744.24 ms** total: **7.48 ms** waiting for its worker, **2.67 ms** input read,
+**308.88 ms** reader discovery/initialization and **424.91 ms** pixel decode and
+compositing. Worker CPU time was **152.01 ms**. These wall-clock phases include
+scheduling, class initialization and other runtime work; CPU time does not turn
+them into exclusive decoder costs. This headless probe used its stated finite
+10000 ms build budget and is **not** a reproduction of the old Minecraft startup
+or evidence of which old stage exceeded 1500 ms. There is no screenshot for it.
+
+The exact prepared copy has SHA-256
+`f08d9d00427c734124a41367d7d039cf7076e21f60e52be77da70850361f34e2`,
+786564 encoded bytes, and the same **786432 decoded bytes** as the original
+12-frame animation. All pixels, 160 ms frame delays and infinite loop count matched.
+Its headless round trip took 4.32 ms; that same-process, post-ImageIO measurement is
+not presented as a cold-launch benchmark.
+
+The **actual Minecraft cold boot** recorded this separate prepared-asset timing:
+
+| Stage | Measured duration |
+| --- | ---: |
+| Asset worker queue/start | 5.17 ms |
+| Prepared resource read | 5.73 ms |
+| Integrity/header validation | 38.40 ms |
+| Pixel-array preparation | 2.43 ms |
+| Asset request, including queue | **51.89 ms** |
+| Whole bootstrap layout/assets transaction | **62.03 ms** |
+
+The product still reports **1500 ms** per asset, including queue delay, and the
+existing 2000/8000 ms layout/transaction limits. The new path succeeded without a
+deadline increase, render-thread wait or fallback decoder attempt. The old failure's
+precise scheduling-versus-ImageIO cause remains unavailable in its original logs;
+the new timing separates these phases for future failures.
+
+### Actual early window, handoff and later overlay
+
+The independent premain sampler and game observer both identified the actual
+selected `menuworks_early` / `dev.anya.themenuworks.bootstrap.BootstrapWindow`
+object, identity `76caecc9`, process 3496, originating from the exact candidate SHA
+above. Its render hook installed once. It reported **222 custom early frames** out
+of 224 native early frames, all **12 distinct animation frames**, **10 custom
+handoff frames**, `failed=false` and `handedOff=true`.
+
+`cold-bootstrap-asset/menuworks-early-with-drippy.png` is the original **854 x 480**
+X11 capture of that custom early window. It shows the original Menu Works early
+scene and orbit, not stock `fmlearlywindow`. The capture succeeded on its first
+attempt, with no client pause or phase-race rejection. Same-process samples bracket
+it with custom frame counts **5 to 17**, unchanged provider identity/origin and
+`handoffStarted=false` on both sides. The sampler subsequently recorded `HANDED_OFF`.
+
+The first custom early frame appeared about **7.53 seconds after provider
+initialization**. This includes the native window/render lifecycle and must not
+be confused with the 51.89 ms asset request. The largest observed early
+upload/draw step was **154.77 ms**, with a 154.86 ms full render callback; no claim
+of universally low frame latency is made from one software-rendered launch.
+
+The later native `NeoForgeLoadingOverlay` session recorded **114 observed frames**,
+**113 custom frames**, **7 custom frames before actual resource completion**, and
+fresh product callbacks in all 114 observed overlay frames. The completed-frame
+capture `cold-resource-menuworks-settled.png` shows actual progress **0.95** as
+**95%**, `reloadDone=false`, before the first client tick, with **528 original
+orbit pixels** independently checked. The native resource future then completed
+and its overlay dismissed without a reported load failure.
+
+`native-title-after-cold.png` shows the retained native/Fancy title after **88
+rendered frames and 40 settled ticks**, with its familiar buttons and the separate
+Menu Works shortcut visible below the FancyMenu toolbar. The existing native Quit
+callback ran and the client exited **0**. All five cold observation checks passed.
+This is not a new title click/resize test or a new resource reload.
+
+The observer sampled **1334100 KiB** peak whole-JVM RSS and **30364 ms** from client
+spawn to exit, including native startup, observation/settling and shutdown. These
+are not mod-only memory or startup benchmarks. The original internal CI-evidence
+path guard remains unchanged; the approved external/premain observer supplied the
+actual early capture and diagnostics.
+
+### Preserved behavior and original evidence
+
+The archive comparison found all **28 ordinary client classes byte-identical** to
+beta.3, covering title/editor controls, safe area and later overlay. The original
+GIF, layouts and rendering helpers also remain unchanged. Only the declared
+bootstrap resource/diagnostic and asset-loader changes, prepared asset, version
+and provenance entries differ. The green beta.3 toolbar evidence was reused with
+its original candidate and run attribution.
+
+`retained-inputs.json` verifies the installed product and all five approved legacy
+dependency JAR hashes after the launch. FancyMenu 3.9.12, both Drippy 3.1.5
+components, Konkrete 1.9.9 and Melody 1.0.10 remained present and byte-identical.
+No upstream JAR, private layout or music was changed.
+
+The named artifact is
+[menu-works-bootstrap-asset-evidence-46968115043-7e880e9871ec654ef289e010e518e55e58012e33](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/46968115043/artifacts/15652498105),
+ID **15652498105**, containing the exact JAR, six new original PNGs, current logs,
+headless reports and unchanged prior batch evidence. Its original ZIP is
+**31552441 bytes**, SHA-256
+`a23ed7509bfeff655b3ccb667abe8a0219ece1a9894c174a2361d77e999cbefc`.
+All **528 indexed payload sizes/hashes** and ZIP CRC were checked after download.
+`BOOTSTRAP-ASSET-INDEX.json` SHA-256 is
+`686714fe85f85b0a2ddf5e055add591d5445dc82000411932bf615d93fb79aba`.
+No capture was cropped, edited or generated. The prior beta.3 failed run stays
+labelled failed under `previous-beta3-46957834312/`; its nested green cases retain
+their original scope. There are no new failure screenshots or synthetic demos.
+
+This closes the shipped-fixture early-loading failure for this tested candidate
+in the approved hosted environment. The original native-fallback branch is
+preserved, and corrupt/missing prepared assets fail in headless checks; another
+deliberately broken cold boot was not run. Private Unyielding layouts, exact user
+art, Windows/DPI and full loading-screen replacement remain unverified. No legacy
+removal or full FancyMenu/Drippy parity is recommended or claimed.

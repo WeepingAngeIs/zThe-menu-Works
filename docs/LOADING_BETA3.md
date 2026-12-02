@@ -1,5 +1,9 @@
 # Exact beta.3 cold loading observation
 
+Follow-up: the separately authorized bounded shipped-asset fix passed one new
+beta.4 cold launch in run 46968115043; see [its exact candidate and original evidence](BOOTSTRAP_ASSET_FIX.md).
+This page and the beta.3 artifact continue to record the original failed attempt.
+
 ## Evidence gap and bounded continuation
 
 The passing toolbar run [46946587728](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/46946587728)
