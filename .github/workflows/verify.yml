@@ -286,6 +286,13 @@ jobs:
           run-id: 46848977553
           github-token: ${{ github.token }}
           path: build/reused-green-handoff
+      - name: Preserve original failed pointer-routing attempt without repeating its passed entry check separately
+        uses: actions/download-artifact@v4
+        with:
+          name: menu-works-native-input-evidence-46933671224-6a05528bacc0d5b355452d9624add22053ac2355
+          run-id: 46933671224
+          github-token: ${{ github.token }}
+          path: build/reused-native-input-first
       - name: Compile only disposable native input observer
         run: |
           python3 -m py_compile tools/native_input_control.py

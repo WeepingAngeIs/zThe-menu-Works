@@ -82,6 +82,12 @@ public final class NativeInputAcceptance {
                 "window", window, "key", key, "scan", scan, "action", action, "modifiers", modifiers));
     }
 
+    public static void nativeMouse(long window, int button, int action, int modifiers) {
+        if (!active || finished) return;
+        if (EVENTS.size() < 2048) EVENTS.add(Map.of("kind", "MouseHandler.onPress", "epochMillis", System.currentTimeMillis(),
+                "window", window, "button", button, "action", action, "modifiers", modifiers));
+    }
+
     public static void afterFrame() {
         if (!active || finished) return;
         try {
@@ -136,6 +142,11 @@ public final class NativeInputAcceptance {
         state.put("guiWidth", screen.width); state.put("guiHeight", screen.height); state.put("requestedGuiScale", mc.options.guiScale().get());
         state.put("fullscreen", mc.getWindow().isFullscreen()); state.put("monitorAttached", GLFW.glfwGetWindowMonitor(handle) != 0);
         state.put("focused", GLFW.glfwGetWindowAttrib(handle, GLFW.GLFW_FOCUSED) == GLFW.GLFW_TRUE);
+        double[] cursorX = {0}, cursorY = {0}; GLFW.glfwGetCursorPos(handle, cursorX, cursorY);
+        state.put("cursorX", cursorX[0]); state.put("cursorY", cursorY[0]);
+        state.put("mouseX", mc.mouseHandler.xpos()); state.put("mouseY", mc.mouseHandler.ypos());
+        state.put("leftMouseDown", GLFW.glfwGetMouseButton(handle, GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS);
+        state.put("nativeMousePresses", EVENTS.stream().filter(e -> e.get("kind").equals("MouseHandler.onPress") && e.get("action").equals(GLFW.GLFW_PRESS)).count());
         state.put("nativeKeyPresses", new LinkedHashMap<>(KEY_PRESSES));
         List<Map<String, Object>> buttons = new ArrayList<>();
         for (var child : screen.children()) if (child instanceof AbstractButton button && button.visible) {

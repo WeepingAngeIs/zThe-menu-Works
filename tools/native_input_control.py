@@ -21,6 +21,8 @@ from capture_bootstrap import ROOT, require_hosted, utc
 BASE = ROOT / "run-native-input"
 OUT = ROOT / "build/native-input-evidence"
 PRIOR = ROOT / "build/reused-green-handoff"
+FIRST_ATTEMPT = ROOT / "build/reused-native-input-first"
+FIRST_INDEX_HASH = "af14ac2ec11971266b96c619d5363bf173af5604ecf35eea2473f27dfaa5c270"
 OBSERVER = ROOT / "build/native-input-acceptance/menu-works-native-input-observer.jar"
 SCENARIO = "native-editor-resize"
 PRODUCT_NAME = "the-menu-works-neoforge-1.21.1-0.3.0-beta.2.jar"
@@ -29,6 +31,7 @@ PRODUCT_COMMIT = "f6f48a930d44d2d2b7336e6f466fe3e7b03f3236"
 PRIOR_INDEX_HASH = "11580b10b0ed35d464a130093c8606ee6df4a7c99e9ff20295016c9b9ba86c0c"
 EDITOR = "dev.anya.themenuworks.client.EditorScreen"
 TITLE = "net.minecraft.client.gui.screens.TitleScreen"
+FALLBACK_TITLE = "dev.anya.themenuworks.client.VanillaFallbackScreen"
 
 
 def safe(path: Path) -> Path:
@@ -128,7 +131,7 @@ class Driver:
                 last = read(path)
                 if time.time() * 1000 - last["epochMillis"] < 5000 and last.get("stableFrames", 0) >= 20 and last.get("overlay") == "none" and predicate(last): return last
             time.sleep(.08)
-        raise TimeoutError(label + "; last=" + json.dumps({k: last.get(k) for k in ("screen", "screenTitle", "windowWidth", "windowHeight", "fullscreen", "stableFrames", "nativeKeyPresses", "editor")}))
+        raise TimeoutError(label + "; last=" + json.dumps({k: last.get(k) for k in ("screen", "screenTitle", "windowWidth", "windowHeight", "fullscreen", "stableFrames", "nativeKeyPresses", "nativeMousePresses", "cursorX", "cursorY", "mouseX", "mouseY", "leftMouseDown")}))
 
     def xdo(self, *args):
         began = time.time_ns() // 1_000_000
@@ -186,6 +189,7 @@ def exercise(driver):
     initial = d.wait(lambda s: s["screen"] == TITLE, "settled native title", timeout=100)
     require((initial["windowWidth"], initial["windowHeight"], initial["requestedGuiScale"]) == (1280, 720, 3), "Initial requested viewport/scale changed")
     require(not initial["fullscreen"] and not initial["monitorAttached"], "Fixture did not begin windowed")
+    d.xdo("windowraise", initial["windowId"])
     d.xdo("windowfocus", "--sync", initial["windowId"])
     d.key("F8")
     editor = d.wait(editor_ok, "native F8 editor entry")
@@ -196,8 +200,13 @@ def exercise(driver):
     point = editor["editor"]["positions"]["demo_orbit"]
     x = round((editor["editor"]["canvasX"] + point["centerX"] * editor["editor"]["canvasScale"]) * editor["windowWidth"] / editor["guiWidth"])
     y = round((editor["editor"]["canvasY"] + point["centerY"] * editor["editor"]["canvasScale"]) * editor["windowHeight"] / editor["guiHeight"])
-    d.xdo("mousemove", "--window", editor["windowId"], x, y); d.xdo("mousedown", "1")
-    time.sleep(.12)
+    d.xdo("mousemove", "--window", editor["windowId"], x, y)
+    entered = d.wait(lambda s: editor_ok(s) and abs(s["cursorX"] - x) < 2 and abs(s["cursorY"] - y) < 2 and abs(s["mouseX"] - x) < 2 and abs(s["mouseY"] - y) < 2, "native pointer delivered to game coordinates")
+    dump(d.evidence / "pointer-before-press.json", entered)
+    d.xdo("mousedown", "1")
+    pressed = d.wait(lambda s: editor_ok(s) and s["leftMouseDown"] and s["nativeMousePresses"] > entered["nativeMousePresses"], "native mouse press delivered")
+    dump(d.evidence / "pointer-after-press.json", pressed)
+    require(pressed["editor"].get("selected") == "demo_orbit", "Delivered native click did not select the actual orbit")
     for shift in (8, 16, 24, 32):
         d.xdo("mousemove", "--window", editor["windowId"], x - shift, y); time.sleep(.08)
     d.xdo("mouseup", "1")
@@ -240,13 +249,13 @@ def exercise(driver):
     d.key("Escape")
     confirm = d.wait(lambda s: s["screenTitle"] == "Discard unsaved changes?", "native discard confirmation")
     d.click(confirm, "Yes")
-    title = d.wait(lambda s: s["screen"] == TITLE, "retained native title after discard")
+    title = d.wait(lambda s: s["screen"] == FALLBACK_TITLE, "retained native title after discard")
     d.capture("native-title-after-resize")
     d.click(title, "Options...")
     options = d.wait(lambda s: s["screen"].endswith(".OptionsScreen"), "actual Options click after resize")
     d.capture("native-options-after-resize")
     d.click(options, "Done")
-    title = d.wait(lambda s: s["screen"] == TITLE, "native Done return")
+    title = d.wait(lambda s: s["screen"] == FALLBACK_TITLE, "native Done return")
     d.capture("native-title-after-options")
     require(not list((BASE / SCENARIO / "config/themenuworks").glob("*.json")), "Discard unexpectedly persisted a layout")
     d.check("native-returned-controls", "Real XTest Yes, Options and Done clicks succeeded after reflow; discard created no saved layout")
@@ -314,8 +323,27 @@ def index():
             shutil.copyfile(safe(PRIOR / relative), destination)
         (OUT / "libs").mkdir(exist_ok=True); shutil.copyfile(product, OUT / "libs" / PRODUCT_NAME)
     except Exception as failure: issues.append("Prior evidence verification: " + str(failure))
+    diagnostic_captures = 0
+    try:
+        require(digest(FIRST_ATTEMPT / "NATIVE-INPUT-INDEX.json") == FIRST_INDEX_HASH, "First attempt index changed")
+        first = read(FIRST_ATTEMPT / "NATIVE-INPUT-INDEX.json")
+        require(first["runId"] == "46933671224" and first["scenario"]["status"] == "FAIL", "Wrong first attempt attribution")
+        for row in first["files"]:
+            source = safe(FIRST_ATTEMPT / row["path"])
+            require(source.resolve().is_relative_to(FIRST_ATTEMPT) and digest(source) == row["sha256"], "First attempt bytes changed")
+            if not row["path"].startswith(SCENARIO + "/"): continue
+            destination = safe(OUT / "attempt-46933671224" / row["path"]); destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, destination)
+            if source.suffix == ".png": diagnostic_captures += 1
+        shutil.copyfile(FIRST_ATTEMPT / "NATIVE-INPUT-INDEX.json", OUT / "attempt-46933671224/source-index.json")
+        dump(OUT / "attempt-46933671224/provenance.json", {"runId": "46933671224", "artifactId": "15636897155",
+            "harnessCommit": "6a05528bacc0d5b355452d9624add22053ac2355", "status": "FAIL",
+            "scope": "Original pointer-routing failure after passing native F8 entry; not a passing resize result",
+            "copiedScope": "Only that run's new scenario files; its prior green batch is preserved at this artifact's reused-green-46848977553/",
+            "sourceIndexSha256": FIRST_INDEX_HASH})
+    except Exception as failure: issues.append("Original diagnostic preservation: " + str(failure))
     evidence = BASE / SCENARIO / "evidence"
-    allowed = {"outcome.json", "observer-result.json", "state.json", "native-actions.json", "fixture-scope.json", "retained-inputs.json", "production-log-extract.txt"}
+    allowed = {"outcome.json", "observer-result.json", "state.json", "native-actions.json", "fixture-scope.json", "retained-inputs.json", "production-log-extract.txt", "pointer-before-press.json", "pointer-after-press.json"}
     for path in sorted(evidence.glob("*")):
         if not path.is_file() or path.is_symlink() or path.stat().st_size > 8 * 1024 * 1024: continue
         if path.name not in allowed and not path.name.endswith(".capture.json") and path.suffix != ".png": continue
@@ -326,7 +354,7 @@ def index():
     if outcome["status"] != "PASS": issues.append("New native input case did not pass")
     files = [{"path": str(p.relative_to(OUT)), "bytes": p.stat().st_size, "sha256": digest(p)} for p in sorted(OUT.rglob("*")) if p.is_file() and p.name not in {"NATIVE-INPUT-INDEX.json", "NATIVE-INPUT-INDEX.md"}]
     result = {**provenance(), "status": "PASS" if not issues else "INCOMPLETE_OR_FAILED", "issues": issues, "createdUtc": utc(),
-        "scenario": outcome, "newOriginalCaptures": outcome.get("originalCaptures", 0), "reusedOriginalCaptures": 208,
+        "scenario": outcome, "newOriginalCaptures": outcome.get("originalCaptures", 0), "reusedOriginalCaptures": 208, "diagnosticOriginalCaptures": diagnostic_captures,
         "reusedRun": "46848977553", "reusedArtifact": "15589225852", "priorIndexSha256": PRIOR_INDEX_HASH, "files": files,
         "limits": ["Native XTest input in an actual production Minecraft client on hosted Xvfb; no Windows/DPI or physical-driver certification",
             "One editor fullscreen/aspect resize case; prior cold-provider and reload/audio exercises reused without rerunning",
