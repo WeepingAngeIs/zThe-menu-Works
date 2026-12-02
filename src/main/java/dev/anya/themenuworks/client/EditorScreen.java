@@ -29,7 +29,7 @@ public final class EditorScreen extends Screen {
     private AssetBatch pending;
     private SceneTextures textures;
     private long textureStart;
-    private int toolbarBottom, toolbarX, toolbarY, dragHandle = -1;
+    private int safeTop, toolbarBottom, toolbarX, toolbarY, dragHandle = -1;
     private double canvasScale = 1, canvasX, canvasY;
     private double startMouseX, startMouseY, startRotation;
     private Resolved dragResolved;
@@ -52,12 +52,13 @@ public final class EditorScreen extends Screen {
     private double logicalY(double y) { return (y - canvasY) / canvasScale; }
 
     @Override protected void init() {
+        safeTop = OwnControlSafeArea.topInset();
         if (preview) {
             toolbarBottom = 0; canvasScale = 1; canvasX = 0; canvasY = 0;
             positions = LayoutGeometry.resolve(draft, width, height);
             return;
         }
-        toolbarX = 5; toolbarY = 18;
+        toolbarX = 5; toolbarY = safeTop + 18;
         toolButton("Move", 39, () -> { tool = Tool.MOVE; rebuildWidgets(); }, "Drag the selected element (G)");
         toolButton("Rotate", 44, () -> { tool = Tool.ROTATE; rebuildWidgets(); }, "Drag around its centre (R). Shift: 15° steps");
         toolButton(snap ? "Snap on" : "Snap off", 52, () -> { snap = !snap; rebuildWidgets(); }, "Snap movement to a four-unit grid (S)");
@@ -111,8 +112,8 @@ public final class EditorScreen extends Screen {
             }
         } finally { g.pose().popPose(); }
         if (preview) {
-            g.fill(4, 4, Math.min(width - 4, 214), 18, 0xB5101322);
-            g.drawString(font, draft.phase == Phase.TITLE ? "Preview · Escape to edit" : "Preview example · Escape to edit", 8, 7, 0xFFE6E2F8, false);
+            g.fill(4, safeTop + 4, Math.min(width - 4, 214), safeTop + 18, 0xB5101322);
+            g.drawString(font, draft.phase == Phase.TITLE ? "Preview · Escape to edit" : "Preview example · Escape to edit", 8, safeTop + 7, 0xFFE6E2F8, false);
             return;
         }
         Resolved r = positions.get(selected);
@@ -132,7 +133,7 @@ public final class EditorScreen extends Screen {
         g.fill(0, height - 40, width, height, 0xF31A1D31);
         String phaseLabel = switch (draft.phase) { case TITLE -> "Menu Works"; case RESOURCE_LOAD -> "Loading"; case BOOTSTRAP -> "Bootstrap"; };
         String heading = phaseLabel + " · " + (tool == Tool.ROTATE ? "Rotate" : "Move") + (dirty ? " · unsaved" : "");
-        g.drawString(font, heading, 6, 5, 0xFFE6DCF8, false);
+        g.drawString(font, heading, 6, safeTop + 5, 0xFFE6DCF8, false);
         super.render(g, mx, my, delta);
         String footer = current() == null ? message : current().id + " · " + current().anchor.name().toLowerCase(Locale.ROOT).replace('_', ' ') + (current().locked ? " · locked" : "");
         if (busy || message.startsWith("Could") || message.startsWith("Saved") || message.startsWith("Asset")) footer = message;

@@ -151,7 +151,7 @@ public final class ClientRuntime {
     public void initScreen(ScreenEvent.Init.Post event) {
         if (!(event.getScreen() instanceof TitleScreen)) return;
         Button edit = Button.builder(Component.literal("Menu Works"), b -> openEditor())
-                .bounds(Math.max(0, event.getScreen().width - 87), 5, 82, 18).build();
+                .bounds(Math.max(0, event.getScreen().width - 87), OwnControlSafeArea.topInset() + 5, 82, 18).build();
         edit.setTooltip(Tooltip.create(Component.literal(status + ". F8: editor")));
         event.addListener(edit);
     }

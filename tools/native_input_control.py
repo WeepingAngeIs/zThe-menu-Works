@@ -276,9 +276,9 @@ def log_extract(source, destination):
     safe(destination).parent.mkdir(parents=True, exist_ok=True); destination.write_text(text, encoding="utf-8")
 
 
-def launch(setup, product, dependencies):
+def launch(setup, product, dependencies, *, exercise_fn=None, prepare_fn=None, driver_factory=Driver, extra_jvm=()):
     manifests, libraries, assets, asset_index = setup
-    game, evidence = prepare(product, dependencies)
+    game, evidence = (prepare_fn or prepare)(product, dependencies)
     values = {"auth_player_name": "MenuWorksInputCI", "version_name": launcher.VERSION, "game_directory": str(game),
         "auth_uuid": "00000000-0000-4000-8000-000000000000", "auth_access_token": "0", "clientid": "0", "auth_xuid": "0",
         "user_type": "legacy", "version_type": "release", "assets_index_name": asset_index, "assets_root": str(assets),
@@ -287,14 +287,14 @@ def launch(setup, product, dependencies):
     main = manifests[-1]["mainClass"]; game_args = launcher.arguments(manifests, "game", values)
     require(main == "cpw.mods.bootstraplauncher.BootstrapLauncher" and "forgeclient" in game_args, "Wrong production entry point")
     command = ["java", "-Xmx3G", "-Dthemenuworks.nativeinput.output=" + str(evidence), "-Dthemenuworks.nativeinput.product=" + str(game / "mods" / PRODUCT_NAME)]
-    command += launcher.arguments(manifests, "jvm", values) + [main] + game_args
+    command += list(extra_jvm) + launcher.arguments(manifests, "jvm", values) + [main] + game_args
     environment = dict(os.environ)
     for name in ("MOD_CLASSES", "MOD_FOLDERS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS"): environment.pop(name, None)
     errors = []
     with (game / "production.log").open("w", encoding="utf-8") as log:
         process = subprocess.Popen(command, cwd=game, env=environment, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
-        driver = Driver(process, evidence)
-        try: exercise(driver)
+        driver = driver_factory(process, evidence)
+        try: (exercise_fn or exercise)(driver)
         except Exception as failure:
             errors.append(f"{type(failure).__name__}: {failure}")
             # Preserve the real failure frame when the observer/client can still render.

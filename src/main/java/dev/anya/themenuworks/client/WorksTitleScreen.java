@@ -45,7 +45,8 @@ public final class WorksTitleScreen extends Screen {
     }
     private final List<Rect> chrome = new ArrayList<>();
     private void addChrome(String label, int w, Runnable action, boolean bottomFirst) {
-        int[] ys = bottomFirst ? new int[]{height-19, 5} : new int[]{5, height-19};
+        int top = OwnControlSafeArea.topInset() + 5;
+        int[] ys = bottomFirst ? new int[]{height-19, top} : new int[]{top, height-19};
         for (int y : ys) for (int x : new int[]{width-w-5, 5, width/2-w/2, width/2-w-6, width/2+6}) {
             Rect candidate = new Rect(x, y, w, 14);
             boolean occupied = chrome.stream().anyMatch(candidate::intersects)

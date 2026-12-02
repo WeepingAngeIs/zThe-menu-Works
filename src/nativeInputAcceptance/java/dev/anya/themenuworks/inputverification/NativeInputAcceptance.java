@@ -8,6 +8,8 @@ import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.components.AbstractButton;
+import net.minecraft.client.gui.components.events.ContainerEventHandler;
+import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.fml.ModList;
@@ -37,7 +39,8 @@ import java.util.Set;
 public final class NativeInputAcceptance {
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
     private static final String EDITOR = "dev.anya.themenuworks.client.EditorScreen";
-    private static final String PRODUCT_HASH = "d8a03c63608800d4566047f697ad6c52c387acca0f63b8de3ca35c59556e3404";
+    private static String productHash = "d8a03c63608800d4566047f697ad6c52c387acca0f63b8de3ca35c59556e3404";
+    private static final boolean TOOLBAR_FIX = Boolean.getBoolean("themenuworks.nativeinput.toolbarfix");
     private static final Map<String, Object> REPORT = new LinkedHashMap<>();
     private static final List<Map<String, Object>> CAPTURES = new ArrayList<>(), EVENTS = new ArrayList<>();
     private static final Map<String, Integer> KEY_PRESSES = new LinkedHashMap<>();
@@ -56,10 +59,18 @@ public final class NativeInputAcceptance {
         Map<String, String> versions = new LinkedHashMap<>();
         for (String id : List.of("minecraft", "neoforge", "themenuworks", "fancymenu", "drippyloadingscreen", "konkrete", "melody"))
             versions.put(id, ModList.get().getModContainerById(id).orElseThrow().getModInfo().getVersion().toString());
-        require(versions.equals(Map.of("minecraft", "1.21.1", "neoforge", "21.1.249", "themenuworks", "0.3.0-beta.2",
+        String expectedVersion = TOOLBAR_FIX ? "0.3.0-beta.3" : "0.3.0-beta.2";
+        require(versions.equals(Map.of("minecraft", "1.21.1", "neoforge", "21.1.249", "themenuworks", expectedVersion,
                 "fancymenu", "3.9.12", "drippyloadingscreen", "3.1.5", "konkrete", "1.9.9", "melody", "1.0.10")), "Runtime version mismatch: " + versions);
         Path product = Path.of(System.getProperty("themenuworks.nativeinput.product"));
-        require(Files.size(product) == 193690 && hash(Files.readAllBytes(product)).equals(PRODUCT_HASH), "Candidate changed");
+        long productBytes = 193690;
+        if (TOOLBAR_FIX) {
+            JsonObject packaged = JsonParser.parseString(Files.readString(output.resolve("package-report.json"))).getAsJsonObject();
+            require(packaged.get("status").getAsString().equals("PASS") && packaged.get("version").getAsString().equals(expectedVersion), "Wrong packaged candidate");
+            require(packaged.get("commit").getAsString().equals(System.getenv("GITHUB_SHA")) && packaged.get("runId").getAsString().equals(System.getenv("GITHUB_RUN_ID")), "Wrong build provenance");
+            productHash = packaged.get("sha256").getAsString(); productBytes = packaged.get("bytes").getAsLong();
+        }
+        require(Files.size(product) == productBytes && hash(Files.readAllBytes(product)).equals(productHash), "Candidate changed");
         JsonObject inputs = JsonParser.parseString(Files.readString(output.resolve("retained-inputs.json"))).getAsJsonObject();
         for (var entry : inputs.getAsJsonArray("dependencies")) {
             var pin = entry.getAsJsonObject();
@@ -67,7 +78,7 @@ public final class NativeInputAcceptance {
             require(Files.size(jar) == pin.get("bytes").getAsLong() && hash(Files.readAllBytes(jar)).equals(pin.get("sha256").getAsString()), "Retained dependency changed: " + jar.getFileName());
         }
         REPORT.put("runId", System.getenv("GITHUB_RUN_ID")); REPORT.put("harnessCommit", System.getenv("GITHUB_SHA"));
-        REPORT.put("productSha256", PRODUCT_HASH); REPORT.put("versions", versions); REPORT.put("java", Runtime.version().toString());
+        REPORT.put("productSha256", productHash); REPORT.put("versions", versions); REPORT.put("java", Runtime.version().toString());
         REPORT.put("production", FMLLoader.isProduction()); REPORT.put("launchTarget", FMLLoader.launcherHandlerName()); REPORT.put("startedUtc", Instant.now().toString());
         REPORT.put("scope", "Post-title native XTest resize/input only; no new early-provider test, no simulated screen input or renderer");
         REPORT.put("captures", CAPTURES); REPORT.put("nativeEvents", EVENTS);
@@ -123,7 +134,7 @@ public final class NativeInputAcceptance {
             Map<String, Object> capture = new LinkedHashMap<>(state);
             capture.put("file", png.getFileName().toString()); capture.put("sha256", hash(Files.readAllBytes(png)));
             capture.put("uniqueSampledColors", colors.size()); capture.put("runId", System.getenv("GITHUB_RUN_ID"));
-            capture.put("harnessCommit", System.getenv("GITHUB_SHA")); capture.put("productSha256", PRODUCT_HASH);
+            capture.put("harnessCommit", System.getenv("GITHUB_SHA")); capture.put("productSha256", productHash);
             capture.put("captureBoundary", "Unmodified framebuffer after complete GameRenderer.render; no crop, overlay, annotation or client pause");
             CAPTURES.add(capture); write(id + ".capture.json", capture); write(id + ".ack.json", capture);
             lastRequest = id;
@@ -140,6 +151,16 @@ public final class NativeInputAcceptance {
         state.put("windowId", GLFWNativeX11.glfwGetX11Window(handle)); state.put("windowWidth", w[0]); state.put("windowHeight", h[0]);
         state.put("framebufferWidth", mc.getWindow().getWidth()); state.put("framebufferHeight", mc.getWindow().getHeight());
         state.put("guiWidth", screen.width); state.put("guiHeight", screen.height); state.put("requestedGuiScale", mc.options.guiScale().get());
+        state.put("guiScale", mc.getWindow().getGuiScale());
+        if (TOOLBAR_FIX) {
+            Class<?> bar = Class.forName("de.keksuccino.fancymenu.util.rendering.ui.menubar.v2.MenuBar");
+            Class<?> overlay = Class.forName("de.keksuccino.fancymenu.customization.overlay.CustomizationOverlay");
+            Object current = overlay.getMethod("getCurrentMenuBarInstance").invoke(null);
+            double height = bar.getField("PIXEL_SIZE").getInt(null) * ((Number) bar.getMethod("getRenderScale").invoke(null)).doubleValue();
+            state.put("fancyToolbar", Map.of("heightGui", height, "heightPhysical", height * mc.getWindow().getGuiScale(),
+                    "visible", current != null && (boolean) overlay.getMethod("isOverlayVisible", Screen.class).invoke(null, screen),
+                    "expanded", current != null && (boolean) bar.getMethod("isExpanded").invoke(current)));
+        }
         state.put("fullscreen", mc.getWindow().isFullscreen()); state.put("monitorAttached", GLFW.glfwGetWindowMonitor(handle) != 0);
         state.put("focused", GLFW.glfwGetWindowAttrib(handle, GLFW.GLFW_FOCUSED) == GLFW.GLFW_TRUE);
         double[] cursorX = {0}, cursorY = {0}; GLFW.glfwGetCursorPos(handle, cursorX, cursorY);
@@ -149,18 +170,15 @@ public final class NativeInputAcceptance {
         state.put("nativeMousePresses", EVENTS.stream().filter(e -> e.get("kind").equals("MouseHandler.onPress") && e.get("action").equals(GLFW.GLFW_PRESS)).count());
         state.put("nativeKeyPresses", new LinkedHashMap<>(KEY_PRESSES));
         List<Map<String, Object>> buttons = new ArrayList<>();
-        for (var child : screen.children()) if (child instanceof AbstractButton button && button.visible) {
-            buttons.add(Map.of("label", button.getMessage().getString(), "active", button.active,
-                    "x", button.getX(), "y", button.getY(), "width", button.getWidth(), "height", button.getHeight(),
-                    "physicalX", (button.getX() + button.getWidth() / 2.0) * w[0] / screen.width,
-                    "physicalY", (button.getY() + button.getHeight() / 2.0) * h[0] / screen.height));
-        }
+        collectButtons(screen, buttons, screen, w[0], h[0], 0);
         state.put("buttons", buttons);
         if (screen.getClass().getName().equals(EDITOR)) {
             Map<String, Object> editor = new LinkedHashMap<>();
             Object draft = field(screen.getClass(), "draft").get(screen);
             editor.put("draft", JSON.toJsonTree(draft)); editor.put("draftSha256", hash(JSON.toJson(draft).getBytes(StandardCharsets.UTF_8)));
             for (String name : List.of("selected", "dirty", "preview", "busy", "canvasScale", "canvasX", "canvasY", "toolbarBottom")) editor.put(name, field(screen.getClass(), name).get(screen));
+            editor.put("tool", field(screen.getClass(), "tool").get(screen).toString());
+            if (TOOLBAR_FIX) editor.put("safeTop", field(screen.getClass(), "safeTop").get(screen));
             editor.put("positions", JSON.toJsonTree(field(screen.getClass(), "positions").get(screen)));
             Object textures = field(screen.getClass(), "textures").get(screen);
             editor.put("assetsReady", field(screen.getClass(), "pending").get(screen) == null && textures != null && (boolean) call(textures, "ready"));
@@ -173,6 +191,18 @@ public final class NativeInputAcceptance {
             state.put("editor", editor);
         }
         return state;
+    }
+
+    private static void collectButtons(GuiEventListener node, List<Map<String, Object>> buttons, Screen screen, int w, int h, int depth) {
+        if (depth > 8) return;
+        if (node instanceof AbstractButton button && button.visible) {
+            buttons.add(Map.of("label", button.getMessage().getString(), "active", button.active,
+                    "x", button.getX(), "y", button.getY(), "width", button.getWidth(), "height", button.getHeight(),
+                    "physicalX", (button.getX() + button.getWidth() / 2.0) * w / screen.width,
+                    "physicalY", (button.getY() + button.getHeight() / 2.0) * h / screen.height));
+        }
+        if (node instanceof ContainerEventHandler container)
+            for (var child : container.children()) collectButtons(child, buttons, screen, w, h, depth + 1);
     }
 
     private static Object call(Object target, String name) throws Exception {

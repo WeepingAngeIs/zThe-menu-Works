@@ -9,6 +9,7 @@ import zipfile
 from capture_bootstrap import ROOT, provenance, require_hosted
 
 require_hosted()
+expected_version = next(line.split("=", 1)[1].strip() for line in (ROOT / "gradle.properties").read_text().splitlines() if line.startswith("mod_version="))
 jars = list((ROOT / "build/libs").glob("*.jar"))
 assert len(jars) == 1, "Exactly one installable product JAR is required"
 product = jars[0]
@@ -36,7 +37,7 @@ with zipfile.ZipFile(product) as outer:
         assert inner.testzip() is None
         metadata = tomllib.loads(inner.read("META-INF/neoforge.mods.toml").decode())
         assert [mod["modId"] for mod in metadata["mods"]] == ["themenuworks"]
-        assert metadata["mods"][0]["version"] == "0.3.0-beta.2"
+        assert metadata["mods"][0]["version"] == expected_version
         assert not any(name.endswith(".jar") for name in inner_names)
         assert not any(name.startswith("META-INF/services/") and not name.endswith("/") for name in inner_names)
         assert not ({name for name in names if name.endswith(".class")} & {name for name in inner_names if name.endswith(".class")}), "Duplicate classes across loader layers"
@@ -52,7 +53,7 @@ with zipfile.ZipFile(product) as outer:
         assert "dev/anya/themenuworks/layout/LayoutIO.class" in names
         assert "dev/anya/themenuworks/bootstrap/BootstrapWindow.class" in names
         report = {**provenance(), "status": "PASS", "product": product.name,
-                  "sha256": hashlib.sha256(product.read_bytes()).hexdigest(), "bytes": product.stat().st_size,
+                  "version": expected_version, "sha256": hashlib.sha256(product.read_bytes()).hexdigest(), "bytes": product.stat().st_size,
                   "packaging": "One installed JAR; outer early service/library and fixed embedded ordinary Menu Works mod",
                   "productModIds": ["themenuworks"], "providerName": "menuworks_early",
                   "services": expected_services, "innerPath": inner_path,

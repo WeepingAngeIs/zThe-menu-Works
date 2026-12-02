@@ -67,6 +67,11 @@ tasks.named('processAcceptanceResources') {
     inputs.property('version', project.version)
     filesMatching('META-INF/neoforge.mods.toml') { expand(version: project.version) }
 }
+tasks.named('processNativeInputAcceptanceResources') {
+    def expectedVersion = providers.gradleProperty('nativeInputProductVersion').getOrElse('0.3.0-beta.2')
+    inputs.property('expectedVersion', expectedVersion)
+    filesMatching('META-INF/neoforge.mods.toml') { expand(expectedVersion: expectedVersion) }
+}
 // The ordinary game module remains the same mod ID. Its shared pure-Java model
 // and decoder live only in the parent SERVICE module, preventing split packages.
 // Retarget Java's standard jar task to a private build directory; only the outer

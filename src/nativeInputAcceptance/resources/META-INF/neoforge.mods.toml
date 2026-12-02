@@ -11,7 +11,7 @@ config="themenuworks.native-input-acceptance.mixins.json"
 [[dependencies.themenuworks_native_input_acceptance]]
 modId="themenuworks"
 type="required"
-versionRange="[0.3.0-beta.2]"
+versionRange="[${expectedVersion}]"
 ordering="AFTER"
 side="CLIENT"
 [[dependencies.themenuworks_native_input_acceptance]]
