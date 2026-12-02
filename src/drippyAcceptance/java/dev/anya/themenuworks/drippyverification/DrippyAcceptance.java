@@ -87,8 +87,12 @@ public final class DrippyAcceptance {
         final String overlayClass;
         int frames, preTickFrames, doneFrames, beforeDoneFrames;
         int productSamples, productCustomFrames, productCustomBeforeDone;
+        int finiteRawProgressFrames, outOfRangeRawProgressFrames, nonFiniteRawProgressFrames, droppedRawProgressSamples;
         boolean productCustomThisFrame, productPixelProof;
         float minProgress = 1, maxProgress;
+        Float minRawProgress, maxRawProgress;
+        Object lastRawProgress;
+        final List<Map<String, Object>> unusualRawProgress = new ArrayList<>();
         Map<String, Object> productDiagnostics = Map.of();
 
         Session(int id, Object overlay) { this.id = id; overlayClass = overlay.getClass().getName(); }
@@ -97,8 +101,16 @@ public final class DrippyAcceptance {
             row.put("sessionId", id); row.put("overlayClass", overlayClass);
             row.put("frames", frames); row.put("preTickFrames", preTickFrames);
             row.put("doneFrames", doneFrames); row.put("beforeDoneFrames", beforeDoneFrames);
-            row.put("minActualProgress", minProgress); row.put("maxActualProgress", maxProgress);
+            row.put("minRawActualProgress", minRawProgress); row.put("maxRawActualProgress", maxRawProgress);
+            row.put("lastRawActualProgress", lastRawProgress);
+            row.put("finiteRawProgressFrames", finiteRawProgressFrames);
+            row.put("outOfRangeRawProgressFrames", outOfRangeRawProgressFrames);
+            row.put("nonFiniteRawProgressFrames", nonFiniteRawProgressFrames);
+            row.put("unusualRawProgressSamples", unusualRawProgress);
+            row.put("droppedRawProgressSamples", droppedRawProgressSamples);
+            row.put("minClampedDisplayProgress", minProgress); row.put("maxClampedDisplayProgress", maxProgress);
             row.put("progressSource", "ReloadInstance.getActualProgress()");
+            row.put("displayNormalization", "Observation only: clamp finite raw progress to [0,1]; not the native renderer's separately smoothed value");
             row.put("menuWorksObserverSamples", productSamples);
             row.put("menuWorksCustomFrames", productCustomFrames);
             row.put("menuWorksCustomFramesBeforeDone", productCustomBeforeDone);
@@ -183,9 +195,15 @@ public final class DrippyAcceptance {
             Session session = session(overlay);
             require(++session.frames <= 24000, "Loading frame observation bound exceeded");
             if (ticks == 0) session.preTickFrames++;
-            float progress = actualReload.getActualProgress();
+            float rawProgress = actualReload.getActualProgress();
             boolean done = actualReload.isDone();
-            require(Float.isFinite(progress) && progress >= 0 && progress <= 1, "Native reload reported invalid actual progress");
+            recordRawProgress(session, rawProgress, done);
+            require(Float.isFinite(rawProgress), "Native reload reported non-finite raw progress: " + Float.toString(rawProgress));
+            // This is a progress estimate, not a pre-normalized renderer value.
+            // NeoForge's overlay also clamps its progress; the unchanged product
+            // separately guarantees a finite [0,1] value in its callback above.
+            // Preserve the raw sample before applying any observation-only clamp.
+            float progress = Math.max(0, Math.min(1, rawProgress));
             session.minProgress = Math.min(session.minProgress, progress);
             session.maxProgress = Math.max(session.maxProgress, progress);
             if (done) session.doneFrames++; else session.beforeDoneFrames++;
@@ -199,6 +217,30 @@ public final class DrippyAcceptance {
                 session.productPixelProof = true;
             }
         } catch (Throwable error) { observerFailure = error; }
+    }
+
+    private static void recordRawProgress(Session session, float raw, boolean done) {
+        boolean finite = Float.isFinite(raw);
+        session.lastRawProgress = finite ? (Object) raw : Float.toString(raw);
+        if (finite) {
+            session.finiteRawProgressFrames++;
+            session.minRawProgress = session.minRawProgress == null ? raw : Math.min(session.minRawProgress, raw);
+            session.maxRawProgress = session.maxRawProgress == null ? raw : Math.max(session.maxRawProgress, raw);
+        } else session.nonFiniteRawProgressFrames++;
+        boolean outside = finite && (raw < 0 || raw > 1);
+        if (outside) session.outOfRangeRawProgressFrames++;
+        if (!finite || outside) {
+            if (session.unusualRawProgress.size() < 32) {
+                Map<String, Object> sample = new LinkedHashMap<>();
+                sample.put("nativeFrame", session.frames); sample.put("clientTick", ticks);
+                sample.put("rawActualProgress", session.lastRawProgress);
+                sample.put("rawFloatBits", Integer.toHexString(Float.floatToRawIntBits(raw)));
+                sample.put("classification", !finite ? "NON_FINITE" : raw < 0 ? "BELOW_ZERO" : "ABOVE_ONE");
+                sample.put("reloadDone", done);
+                if (finite) sample.put("clampedDisplayProgress", Math.max(0, Math.min(1, raw)));
+                session.unusualRawProgress.add(sample);
+            } else session.droppedRawProgressSamples++;
+        }
     }
 
     private static Session session(Object overlay) {
@@ -334,6 +376,7 @@ public final class DrippyAcceptance {
         require(id >= 1 && id <= SESSIONS.size(), "Expected loading session is absent");
         Session session = SESSIONS.get(id - 1);
         require(session.frames >= 3 && session.doneFrames > 0 && session.beforeDoneFrames > 0, "Actual loading lacks in-progress and completed observations");
+        require(session.finiteRawProgressFrames == session.frames && session.nonFiniteRawProgressFrames == 0, "Loading contains a non-finite native progress reading");
         if (id == 1) require(session.preTickFrames > 0, "Cold loading was not observed before client ticks");
         if (productPresent) {
             require(session.productSamples > 0, "No unchanged-product callback was observed for this loading session");
@@ -417,7 +460,10 @@ public final class DrippyAcceptance {
         graphics.flush();
         Map<String, Object> capture = new LinkedHashMap<>();
         capture.put("file", name); capture.put("sessionId", session.id); capture.put("overlayClass", session.overlayClass);
-        capture.put("actualProgress", progress); capture.put("reloadDone", done); capture.put("beforeFirstClientTick", ticks == 0);
+        capture.put("rawActualProgress", session.lastRawProgress);
+        capture.put("clampedDisplayProgress", progress);
+        capture.put("displayNormalization", "Observation only: clamp finite raw progress to [0,1]; native smoothing is not sampled");
+        capture.put("reloadDone", done); capture.put("beforeFirstClientTick", ticks == 0);
         capture.put("menuWorksCustomThisFrame", session.productCustomThisFrame);
         capture.put("menuWorksDiagnostics", session.productDiagnostics);
         try (NativeImage pixels = Screenshot.takeScreenshot(Minecraft.getInstance().getMainRenderTarget())) {
