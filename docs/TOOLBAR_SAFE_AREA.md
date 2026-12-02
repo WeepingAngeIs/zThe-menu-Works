@@ -1,8 +1,26 @@
 # Own controls below FancyMenu's toolbar
 
-The beta.3 candidate addresses the reported overlap of Menu Works' heading and
-title shortcut with the retained FancyMenu toolbar. Verification is pending the
-focused hosted run; this document does not claim a passing result yet.
+The beta.3 candidate implements the reported overlap fix for Menu Works' heading
+and title shortcut beside the retained FancyMenu toolbar. **Partial: build and
+packaging passed; actual pointer/resize verification has not run.**
+
+The corrected observer/scope-check commit
+`32c694045c5b13e719424f3b3f150c60347bf900` was accepted on `feature/title-editor`,
+but GitHub listed no Actions run for it. With no active or queued Actions job,
+one unchanged-tree trigger retry was pushed as
+`e8e5c7aadd89397ae920b11dbecc80e7cd217d67`; GitHub also listed no Actions run for
+that commit at the final check. The reason a run was not created is not known.
+There is no new in-game capture or actual-click result for beta.3. Neither the
+prior beta.2 screenshots nor the successful build are proof of this visual fix.
+
+The original build artifact is
+[menu-works-toolbar-evidence-46941167643-03401e489396894a8f93d75aaed1fffffb80705e](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/46941167643/artifacts/15640510133).
+Its ZIP is 27048263 bytes, SHA-256
+`d00ed3625560caad7ce265464155e4bfcd4c4415bfe451a502c4af814f38325c`;
+all 450 indexed payload sizes/hashes were checked after download. Its 218
+original captures are reused beta.2 evidence, including one explicitly failed
+diagnostic, with their original run attribution. It contains **zero** new
+beta.3 screenshots. Archive/headless checks have logs/results, not screenshots.
 
 ## Scope
 
