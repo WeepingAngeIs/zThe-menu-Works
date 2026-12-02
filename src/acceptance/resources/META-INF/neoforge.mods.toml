@@ -9,6 +9,6 @@ description='''CI-only observer for the exact packaged Menu Works JAR. No render
 [[dependencies.themenuworks_acceptance]]
 modId="themenuworks"
 type="required"
-versionRange="[0.3.0-beta.1]"
+versionRange="[0.3.0-beta.2]"
 ordering="AFTER"
 side="CLIENT"

@@ -1,8 +1,9 @@
-"""Hosted-only original Drippy control using the unchanged, previously tested JAR.
+"""Hosted-only Drippy control with explicit historical or fresh-build provenance.
 
 Only the two unfinished coexistence processes run. The passed original Drippy
-baseline is copied byte-for-byte with its original run identity. The existing
-unit, development and Menu Works suites are not rerun or relabelled.
+baseline is copied byte-for-byte with its original run identity. By default the
+old product is reused. MENUWORKS_CURRENT_BUILD=true instead requires the current
+beta.2 product and its completed standalone regression evidence from this run.
 The ordinary CI observer doubles as a read-only premain probe; it does not supply
 an early provider, transformer, drawing code, or a replacement Drippy binary.
 """
@@ -20,6 +21,7 @@ import subprocess
 import sys
 import time
 import tomllib
+import xml.etree.ElementTree as ET
 import zlib
 
 import production_acceptance as launcher
@@ -34,10 +36,20 @@ PROVIDER = "drippy_early_window"
 PROVIDER_CLASS = "de.keksuccino.drippyloadingscreen.earlywindow.window.DrippyEarlyWindowProvider"
 MENUWORKS_PROVIDER = "menuworks_early"
 MENUWORKS_PROVIDER_CLASS = "dev.anya.themenuworks.bootstrap.BootstrapWindow"
-PRODUCT_NAME = "the-menu-works-neoforge-1.21.1-0.3.0-beta.1.jar"
-PRODUCT_SHA256 = "241aa08b7de1cd66ff69e2927f7adb61aec645425419ab46ac25a382925e1868"
-PRODUCT_BYTES = 193666
-PRODUCT_COMMIT = "d68c9ba8bea14d8fb6ac6107ca5d7f9349dd6f3c"
+OLD_PRODUCT_NAME = "the-menu-works-neoforge-1.21.1-0.3.0-beta.1.jar"
+OLD_PRODUCT_SHA256 = "241aa08b7de1cd66ff69e2927f7adb61aec645425419ab46ac25a382925e1868"
+OLD_PRODUCT_BYTES = 193666
+OLD_PRODUCT_COMMIT = "d68c9ba8bea14d8fb6ac6107ca5d7f9349dd6f3c"
+CURRENT_BUILD = os.environ.get("MENUWORKS_CURRENT_BUILD", "").lower() == "true"
+PRODUCT_VERSION = "0.3.0-beta.2" if CURRENT_BUILD else "0.3.0-beta.1"
+PRODUCT_NAME = f"the-menu-works-neoforge-1.21.1-{PRODUCT_VERSION}.jar"
+PRODUCT_SHA256 = None if CURRENT_BUILD else OLD_PRODUCT_SHA256
+PRODUCT_BYTES = None if CURRENT_BUILD else OLD_PRODUCT_BYTES
+PRODUCT_COMMIT = os.environ.get("GITHUB_SHA", "") if CURRENT_BUILD else OLD_PRODUCT_COMMIT
+STANDALONE = ROOT / "build/evidence"
+DEVELOPMENT_SCENARIOS = {"normal", "restart", "missing", "corrupt", "slow", "bad-layout",
+                         "loading-missing", "loading-corrupt", "loading-bad-layout"}
+PRODUCTION_SCENARIOS = {"normal", "restart", "missing", "corrupt", "bad-layout", "stock-control"}
 PRIOR_RUN = "46610192794"
 PRIOR_ARTIFACT = "15467454615"
 PRIOR_ZIP_SHA256 = "5d950ca1e390157a456e7a64eca2a71f7bb967483242a129ec1e59c96f513942"
@@ -133,12 +145,151 @@ def provenance() -> dict:
     return {"repository": REPOSITORY, "harnessCommit": sha, "runId": run_id,
             "runAttempt": os.environ.get("GITHUB_RUN_ATTEMPT", ""),
             "runUrl": f"https://github.com/{REPOSITORY}/actions/runs/{run_id}",
-            "artifactName": f"menu-works-drippy-control-{run_id}-{sha}",
+            "artifactName": f"menu-works-{'batch-evidence' if CURRENT_BUILD else 'drippy-control'}-{run_id}-{sha}",
             "productCommit": PRODUCT_COMMIT, "productSha256": PRODUCT_SHA256,
-            "productOriginalRunId": PRIOR_RUN}
+            "productOriginalRunId": run_id if CURRENT_BUILD else PRIOR_RUN,
+            "productVersion": PRODUCT_VERSION, "currentBuild": CURRENT_BUILD}
+
+
+def standalone_allowed(relative: str) -> bool:
+    parts = Path(relative).parts
+    if not parts or Path(relative).is_absolute() or ".." in parts:
+        return False
+    if len(parts) == 1:
+        return relative in {"INDEX.json", "INDEX.md", "SHA256SUMS.txt", "package-report.json"}
+    if len(parts) == 2 and parts[0] == "libs":
+        return parts[1] == PRODUCT_NAME
+    if parts[:2] == ("unit-tests", "xml") and len(parts) == 3:
+        return parts[2].startswith("TEST-") and parts[2].endswith(".xml")
+    if parts[:2] == ("unit-tests", "html") and len(parts) >= 3:
+        return Path(relative).suffix in {".html", ".css", ".js"}
+    if relative == "production-smoke/installation.json":
+        return True
+    if len(parts) != 3 or parts[2].endswith(".tmp.png"):
+        return False
+    if parts[0] == "client-smoke" and parts[1] in DEVELOPMENT_SCENARIOS:
+        return parts[2].endswith(".png") or parts[2] in {"result.json", "bootstrap-capture.json", "loading-evidence.json",
+                                                          "expected-layout.sha256", "expected-loading-layout.sha256"}
+    if parts[0] == "production-smoke" and parts[1] in PRODUCTION_SCENARIOS:
+        return parts[2].endswith(".png") or parts[2] in {"production-result.json", "bootstrap.json", "bootstrap-capture.json",
+                                                          "expected-bootstrap.sha256", "production-log-extract.txt"}
+    return False
+
+
+def verify_current_product() -> Path:
+    """Bind the two new controls to all current standalone gates, without rerunning them."""
+    global PRODUCT_SHA256, PRODUCT_BYTES
+
+    def require(condition: bool, message: str) -> None:
+        if not condition:
+            raise ValueError("Current standalone verification rejected: " + message)
+
+    index = read_json(STANDALONE / "INDEX.json")
+    run, commit = os.environ.get("GITHUB_RUN_ID", ""), os.environ.get("GITHUB_SHA", "")
+    require(bool(run) and bool(re.fullmatch(r"[0-9a-f]{40}", commit)), "hosted run/commit are missing")
+    expected = {"repository": REPOSITORY, "commit": commit, "runId": run,
+                "runAttempt": os.environ.get("GITHUB_RUN_ATTEMPT", ""),
+                "runUrl": f"https://github.com/{REPOSITORY}/actions/runs/{run}",
+                "artifactName": f"menu-works-evidence-{run}-{commit}"}
+    require(all(index.get(key) == value for key, value in expected.items()), "source index is not from this run/commit")
+    jars = index.get("jars", [])
+    require(len(jars) == 1 and jars[0].get("path") == "libs/" + PRODUCT_NAME, "exactly one beta.2 product is required")
+    jar = jars[0]
+    require(isinstance(jar.get("bytes"), int) and 0 < jar["bytes"] <= 32 * 1024 * 1024
+            and isinstance(jar.get("sha256"), str) and bool(re.fullmatch(r"[0-9a-f]{64}", jar["sha256"])),
+            "current product identity is malformed")
+    product = safe(STANDALONE / jar["path"])
+    require(product.is_file() and product.stat().st_size == jar["bytes"] and digest(product) == jar["sha256"],
+            "current staged product hash/size differs")
+    # Identity may be reported on a later gate failure, but no client launches
+    # unless every check below returns. There is no fallback to the older JAR.
+    PRODUCT_SHA256, PRODUCT_BYTES = jar["sha256"], jar["bytes"]
+    built = safe(ROOT / "build/libs" / PRODUCT_NAME)
+    require(built.is_file() and built.stat().st_size == PRODUCT_BYTES and digest(built) == PRODUCT_SHA256,
+            "staged product differs from this build's physical JAR")
+    rows = index.get("files", [])
+    require(isinstance(rows, list) and 0 < len(rows) <= 512
+            and all(isinstance(row, dict) and isinstance(row.get("path"), str) for row in rows), "file index is malformed")
+    files = {row["path"]: row for row in rows}
+    require(len(files) == len(rows), "duplicate source paths")
+    total = 0
+    for relative, row in files.items():
+        require(standalone_allowed(relative), "source payload is outside the evidence allowlist: " + relative)
+        path = safe(STANDALONE / relative)
+        require(path.is_file() and 0 <= path.stat().st_size <= 32 * 1024 * 1024
+                and path.stat().st_size == row.get("bytes") and digest(path) == row.get("sha256"),
+                "source payload hash/size differs: " + relative)
+        total += path.stat().st_size
+    require(total <= 256 * 1024 * 1024, "source evidence exceeds its total byte bound")
+    actual_files = {path.relative_to(STANDALONE).as_posix() for path in safe(STANDALONE).rglob("*") if path.is_file()}
+    require(actual_files == set(files) | {"INDEX.json", "INDEX.md", "SHA256SUMS.txt"},
+            "standalone contains missing or unindexed payloads")
+    require(files.get(jar["path"]) == jar, "product is not bound to the payload index")
+    require(not index.get("reportIssues") and not index.get("missingClientReports")
+            and not index.get("missingProductionReports"), "standalone reports are incomplete or invalid")
+    package = read_json(STANDALONE / "package-report.json")
+    require("package-report.json" in files and package.get("status") == "PASS"
+            and all(package.get(key) == value for key, value in expected.items())
+            and package.get("product") == PRODUCT_NAME and package.get("sha256") == PRODUCT_SHA256
+            and package.get("bytes") == PRODUCT_BYTES and package.get("observerExcluded") is True,
+            "package verification is missing, failed, or bound to another product")
+    unit = index.get("unitTests", {})
+    expected_unit = {"tests": 52, "failures": 0, "errors": 0, "skipped": 0}
+    require(all(unit.get(key) == value for key, value in expected_unit.items()), "52 headless tests did not all pass")
+    totals = {key: 0 for key in expected_unit}
+    suites = 0
+    for relative in files:
+        if relative.startswith("unit-tests/xml/"):
+            suite = ET.parse(safe(STANDALONE / relative)).getroot()
+            require(suite.tag == "testsuite", "unexpected JUnit XML root")
+            suites += 1
+            for key in totals:
+                totals[key] += int(suite.attrib.get(key, "0"))
+            require(not list(suite.iter("failure")) and not list(suite.iter("error")), "JUnit XML contains failure/error details")
+    require(suites > 0 and suites == unit.get("suites") and totals == expected_unit,
+            "actual JUnit XML does not corroborate the current totals")
+    for key, expected_scenarios, root, filename in (
+            ("clientScenarios", DEVELOPMENT_SCENARIOS, "client-smoke", "result.json"),
+            ("productionScenarios", PRODUCTION_SCENARIOS, "production-smoke", "production-result.json")):
+        summaries = index.get(key, [])
+        require(len(summaries) == len(expected_scenarios) and {row.get("scenario") for row in summaries} == expected_scenarios,
+                "standalone scenario inventory differs: " + key)
+        for row in summaries:
+            scenario = row["scenario"]
+            relative = f"{root}/{scenario}/{filename}"
+            require(row.get("report") == relative and relative in files and row.get("status") == "PASS",
+                    "standalone scenario summary did not pass: " + scenario)
+            report = read_json(STANDALONE / relative)
+            require(report.get("status") == "PASS" and report.get("scenario") == scenario
+                    and bool(report.get("checks")) and all(check.get("status") == "PASS" for check in report["checks"]),
+                    "actual standalone scenario report did not pass: " + scenario)
+            if key == "productionScenarios":
+                require(report.get("production") is True and report.get("launchTarget") == "forgeclient"
+                        and report.get("jar") == PRODUCT_NAME and report.get("jarSha256") == PRODUCT_SHA256
+                        and report.get("jarBytes") == PRODUCT_BYTES and row.get("jarSha256") == PRODUCT_SHA256,
+                        "packaged scenario ran a different JAR: " + scenario)
+    require(index.get("bootstrapCustomization") == "VERIFIED_PRODUCTION_CUSTOM_PROVIDER",
+            "current production bootstrap was not verified")
+    for scenario in ("normal", "restart"):
+        capture = index.get("productionBootstrapCaptures", {}).get(scenario, {})
+        relative = f"production-smoke/{scenario}/early-custom.png"
+        require(capture.get("status") == "CAPTURED" and capture.get("screenshot") == "early-custom.png"
+                and capture.get("originalHashMatches") is True and relative in files
+                and capture.get("sha256") == files[relative]["sha256"], "current early custom capture is missing: " + scenario)
+    images = index.get("screenshots", [])
+    require(isinstance(images, list) and len(images) <= 256, "source screenshot inventory exceeds its bound")
+    for image in images:
+        relative = image.get("path")
+        require(relative in files and str(relative).endswith(".png")
+                and image.get("sha256") == files[relative]["sha256"] and image.get("commit") == commit
+                and image.get("runUrl") == expected["runUrl"] and image.get("jarSha256") == PRODUCT_SHA256,
+                "source screenshot identity differs")
+    return product
 
 
 def verify_product() -> Path:
+    if CURRENT_BUILD:
+        return verify_current_product()
     matches = list(safe(ROOT / "build/reused-evidence").rglob(PRODUCT_NAME))
     if len(matches) != 1:
         raise ValueError("Exactly one unchanged product must come from the previous evidence artifact")
@@ -154,7 +305,7 @@ def verify_product() -> Path:
 def baseline_provenance() -> dict:
     return {"repository": REPOSITORY, "harnessCommit": BASELINE_COMMIT, "runId": BASELINE_RUN,
             "runAttempt": "1", "runUrl": BASELINE_URL, "artifactName": BASELINE_ARTIFACT_NAME,
-            "productCommit": PRODUCT_COMMIT, "productSha256": PRODUCT_SHA256,
+            "productCommit": OLD_PRODUCT_COMMIT, "productSha256": OLD_PRODUCT_SHA256,
             "productOriginalRunId": PRIOR_RUN}
 
 
@@ -318,7 +469,7 @@ def reuse_baseline() -> dict:
                 "sourceIndexSha256": digest(BASELINE_SOURCE / "INDEX.json"),
                 "sourceOverallStatus": index["status"], "sourceScenarioStatus": "PASS", "checksReused": 8,
                 "productPresent": False, "testedProviderJarSha256": DEPENDENCIES[0]["sha256"],
-                "productIdentityScope": "Top-level Menu Works identity describes the reused deliverable; it was absent from the original Drippy baseline process",
+                "productIdentityScope": "Top-level Menu Works identity describes the delivered product; it was absent from the original Drippy baseline process",
                 "baselineRerun": False, "originalBytesUnchanged": True,
                 "files": [{"path": row["path"], "bytes": row["bytes"], "sha256": row["sha256"]} for row in baseline_rows],
                 "verifiedSourceFiles": verified, "sourceDependencyLock": locked,
@@ -574,7 +725,8 @@ def launch(scenario: str, manifests: list[dict], libraries: list[str], assets: P
     if scenario != "drippy-baseline":
         command += ["-Dthemenuworks.ci=true",
                     "-Dthemenuworks.expectedJar=" + str(game / "mods" / product.name),
-                    "-Dthemenuworks.expectedSha256=" + PRODUCT_SHA256]
+                    "-Dthemenuworks.expectedSha256=" + PRODUCT_SHA256,
+                    "-Dthemenuworks.expectedVersion=" + PRODUCT_VERSION]
     command += launcher.arguments(manifests, "jvm", values) + [main_class] + game_args
     environment = dict(os.environ)
     for name in ("MOD_CLASSES", "MOD_FOLDERS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS"):
@@ -655,12 +807,13 @@ def stage() -> None:
         shutil.rmtree(EVIDENCE)
     EVIDENCE.mkdir(parents=True)
     records, images, outcomes, issues = [], [], [], []
+    standalone_index, standalone_status = {}, {"status": "NOT_APPLICABLE"}
     def copy(source: Path, relative: str, kind: str = "report") -> dict:
         source = safe(source)
         if not source.is_file() or source.stat().st_size > 32 * 1024 * 1024:
             raise ValueError("Evidence file is absent or exceeds its size limit")
         data = source.read_bytes()
-        if source.suffix in {".json", ".txt"} and re.search(
+        if source.suffix in {".json", ".txt", ".xml", ".html", ".js", ".css", ".md"} and re.search(
                 rb"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|Bearer\s+[A-Za-z0-9_./+=-]{20,})\b|-----BEGIN (?:RSA |OPENSSH )?PRIVATE KEY-----", data):
             raise ValueError("Credential-shaped text blocked evidence staging")
         target = safe(EVIDENCE / relative)
@@ -671,20 +824,99 @@ def stage() -> None:
         return record
     try:
         product = verify_product()
-        copy(product, "libs/" + product.name, "unchanged previously tested product JAR")
-    except (OSError, ValueError) as error:
-        issues.append({"scope": "reused-product", "error": str(error)})
-    for name in ("reuse-manifest.json", "baseline-reuse-manifest.json", "dependencies.lock.json", "fixture-manifest.json", "run-summary.json"):
+        copy(product, "libs/" + product.name, "current product verified in this hosted batch" if CURRENT_BUILD else "unchanged previously tested product JAR")
+        if CURRENT_BUILD:
+            standalone_status = {"status": "PASS"}
+    except Exception as error:
+        issues.append({"scope": "current-standalone" if CURRENT_BUILD else "reused-product", "error": f"{type(error).__name__}: {error}"})
+        if CURRENT_BUILD:
+            standalone_status = {"status": "INCOMPLETE_OR_FAILED", "failure": f"{type(error).__name__}: {error}"}
+    if CURRENT_BUILD:
+        try:
+            standalone_index = read_json(STANDALONE / "INDEX.json")
+        except Exception as error:
+            issues.append({"scope": "current-standalone-index", "error": f"{type(error).__name__}: {error}"})
+        source_image_rows, source_file_rows = standalone_index.get("screenshots", []), standalone_index.get("files", [])
+        if not isinstance(source_image_rows, list) or not isinstance(source_file_rows, list):
+            issues.append({"scope": "current-standalone-index", "error": "Malformed source image/file inventories"})
+            source_image_rows, source_file_rows = [], []
+        source_images = {row["path"]: row for row in source_image_rows if isinstance(row, dict) and isinstance(row.get("path"), str)}
+        source_rows = {row["path"]: row for row in source_file_rows if isinstance(row, dict) and isinstance(row.get("path"), str)}
+        standalone_total = 0
+        standalone_count = 0
+        standalone_staged = 0
+        # Stage every available allowlisted source payload even if a preceding
+        # build/test gate failed. Original bytes, including its own index, stay
+        # unchanged; only this wrapper identifies the downloadable container.
+        for source in sorted(safe(STANDALONE).rglob("*")):
+            if not source.is_file():
+                continue
+            relative = source.relative_to(STANDALONE).as_posix()
+            if not standalone_allowed(relative):
+                issues.append({"scope": "current-standalone", "file": relative, "error": "Excluded payload outside the standalone evidence allowlist"})
+                continue
+            try:
+                standalone_count += 1
+                standalone_total += source.stat().st_size
+                if standalone_count > 515 or standalone_total > 256 * 1024 * 1024:
+                    raise ValueError("Available standalone evidence exceeds its count/byte bound")
+                record = copy(source, "standalone-verification/" + relative, "unchanged current standalone evidence")
+                standalone_staged += 1
+                expected_row = source_rows.get(relative)
+                if expected_row and (record["sha256"] != expected_row.get("sha256") or record["bytes"] != expected_row.get("bytes")):
+                    raise ValueError("Copied standalone payload differs from its source index")
+                if source.suffix == ".png":
+                    data = source.read_bytes()
+                    if not data.startswith(PNG_SIGNATURE) or len(data) < 24:
+                        raise ValueError("Invalid original standalone PNG")
+                    width, height = struct.unpack(">II", data[16:24])
+                    original = source_images.get(relative, {})
+                    images.append({**original, **record, "originalPath": relative,
+                                   "sourceIndex": "standalone-verification/INDEX.json", "evidenceGroup": "standalone-verification",
+                                   "reused": False, "runId": standalone_index.get("runId"),
+                                   "harnessCommit": standalone_index.get("commit"), "runUrl": standalone_index.get("runUrl"),
+                                   "sourceArtifactName": standalone_index.get("artifactName"),
+                                   "artifactName": provenance()["artifactName"],
+                                   "productSha256": original.get("jarSha256"),
+                                   "scenario": original.get("scenario", "partial-standalone"),
+                                   "phase": original.get("phase", "Partial standalone capture; inspect source reports"),
+                                   "width": width, "height": height,
+                                   "standaloneVerificationStatus": standalone_status["status"]})
+            except Exception as error:
+                issues.append({"scope": "current-standalone", "file": relative, "error": f"{type(error).__name__}: {error}"})
+                if standalone_count > 515 or standalone_total > 256 * 1024 * 1024:
+                    break
+        standalone_status.update({"index": "standalone-verification/INDEX.json",
+            "sourceRunId": standalone_index.get("runId"), "sourceCommit": standalone_index.get("commit"),
+            "sourceIndexArtifactName": standalone_index.get("artifactName"), "sourceArtifactSeparatelyUploaded": False,
+            "actualDownloadableArtifactName": provenance()["artifactName"],
+            "artifactIdentityScope": "The unchanged nested INDEX identifies the standalone staging scope. Only this final batch artifact is uploaded and downloadable.",
+            "reasonForRegressionRerun": "Product rendering changed to correct the verified original-Drippy coexistence drawing order; tests were rerun for the changed product, not to repeat screenshots",
+            "unitTests": standalone_index.get("unitTests", {}),
+            "developmentScenarios": standalone_index.get("clientScenarios", []),
+            "productionScenarios": standalone_index.get("productionScenarios", []),
+            "sourcePayloadsStaged": standalone_staged,
+            "originalStandaloneBytesUnchanged": True})
+    for name in ("reuse-manifest.json", "product-build-manifest.json", "baseline-reuse-manifest.json", "dependencies.lock.json", "fixture-manifest.json", "run-summary.json"):
         source = safe(ROOT / "build/drippy-control" / name)
         if source.is_file():
-            copy(source, name)
+            try:
+                copy(source, name)
+            except Exception as error:
+                issues.append({"scope": "control-report", "file": name, "error": f"{type(error).__name__}: {error}"})
     installation = safe(ROOT / "build/production-smoke/installation.json")
     if installation.is_file():
-        copy(installation, "installation.json")
+        try:
+            copy(installation, "installation.json")
+        except Exception as error:
+            issues.append({"scope": "installation-report", "error": f"{type(error).__name__}: {error}"})
     for fixture in ("original-control-background.png", "original-control-logo.png"):
         source = safe(BASE / "fixtures" / fixture)
         if source.is_file():
-            copy(source, "fixtures/" + fixture, "original generated fixture; not a capture")
+            try:
+                copy(source, "fixtures/" + fixture, "original generated fixture; not a capture")
+            except Exception as error:
+                issues.append({"scope": "original-fixture", "file": fixture, "error": f"{type(error).__name__}: {error}"})
     try:
         baseline_reuse = read_json(BASELINE_MANIFEST)
         if (baseline_reuse.get("status") != "PASS" or baseline_reuse.get("sourceProvenance") != baseline_provenance()
@@ -696,7 +928,7 @@ def stage() -> None:
         reused_files = {row["path"]: row for row in baseline_reuse.get("files", [])}
         if len(reused_files) != 17:
             raise ValueError("Verified baseline reuse requires all 17 unchanged payloads")
-    except (OSError, ValueError) as error:
+    except Exception as error:
         issues.append({"scope": "reused-baseline", "error": str(error)})
         baseline_reuse, reused_files = {}, {}
     for scenario in SCENARIOS:
@@ -712,12 +944,12 @@ def stage() -> None:
             outcome = read_json(folder / "control-outcome.json")
             capture = read_json(folder / "bootstrap-capture.json")
             result = read_json(folder / "drippy-result.json")
-        except (OSError, ValueError) as error:
+        except Exception as error:
             issues.append({"scope": scenario, "error": str(error)})
             outcome, capture, result = {}, {}, {}
         outcomes.append({**scenario_identity, "scenario": scenario, "status": outcome.get("status", "NOT_COMPLETED"),
                          "observerStatus": result.get("status", "NOT_RUN"), "captureStatus": capture.get("status", "NOT_CAPTURED"),
-                         "checksReported": len(result.get("checks", []))})
+                         "checksReported": len(result.get("checks", [])) if isinstance(result.get("checks", []), list) else 0})
         if not folder.is_dir():
             continue
         for source in sorted(folder.iterdir()):
@@ -746,14 +978,16 @@ def stage() -> None:
                         if not image["originalHashMatchesCapture"]:
                             raise ValueError("Early PNG hash differs from capture report")
                     images.append(image)
-            except (OSError, ValueError) as error:
+            except Exception as error:
                 issues.append({"scope": scenario, "file": source.name, "error": str(error)})
     if {row["path"] for row in records if row["path"].startswith("drippy-baseline/")} != set(reused_files):
         issues.append({"scope": "reused-baseline", "error": "One or more verified original baseline payloads were not staged"})
     status = "PASS" if not issues and all(row["status"] == "PASS" for row in outcomes) else "INCOMPLETE_OR_FAILED"
     index = {**provenance(), "status": status, "createdUtc": utc(), "scenarios": outcomes,
              "expectedScenarios": list(SCENARIOS), "files": records, "images": images, "issues": issues,
-             "newVerificationScope": "Only the two unfinished cases: original Drippy selected alongside unchanged Menu Works, and Menu Works selected with that same complete Drippy stack",
+             "newVerificationScope": ("Fresh beta.2 package, 52 unit tests, nine development scenarios, six standalone packaged scenarios, and two original-Drippy coexistence cases after a product drawing-order correction"
+                                      if CURRENT_BUILD else "Only the two unfinished cases: original Drippy selected alongside unchanged Menu Works, and Menu Works selected with that same complete Drippy stack"),
+             "currentStandaloneVerification": standalone_status,
              "reusedBaseline": {"runId": BASELINE_RUN, "harnessCommit": BASELINE_COMMIT,
                  "runUrl": BASELINE_URL, "artifactId": BASELINE_ARTIFACT,
                  "artifactUrl": BASELINE_URL + "/artifacts/" + BASELINE_ARTIFACT,
@@ -762,29 +996,37 @@ def stage() -> None:
                  "sourceScenarioStatus": baseline_reuse.get("sourceScenarioStatus", "NOT_VERIFIED"),
                  "productPresent": False, "testedProviderJarSha256": DEPENDENCIES[0]["sha256"],
                  "manifest": "baseline-reuse-manifest.json", "visualLimitation": BASELINE_VISUAL_LIMIT},
-             "priorVerification": {"runId": PRIOR_RUN, "commit": PRODUCT_COMMIT, "runUrl": PRIOR_URL,
+             "priorVerification": {"runId": PRIOR_RUN, "commit": OLD_PRODUCT_COMMIT, "productSha256": OLD_PRODUCT_SHA256,
+                 "productVersion": "0.3.0-beta.1", "runUrl": PRIOR_URL,
                  "artifactUrl": PRIOR_URL + "/artifacts/" + PRIOR_ARTIFACT,
                  "artifactZipSha256": PRIOR_ZIP_SHA256, "unitTests": 52,
                  "developmentScenarios": 9, "productionScenarios": 6, "originalPngs": 137,
-                 "rerun": False, "previousCapturesDuplicated": False},
-             "headlessTestsInThisRun": "None; the previously passed 52 tests are referenced, not rerun",
+                 "historicalOnly": CURRENT_BUILD, "rerun": False,
+                 "equivalentSuitesRerunForChangedProduct": CURRENT_BUILD, "previousCapturesDuplicated": False},
+             "headlessTestsInThisRun": (standalone_index.get("unitTests", {"status": "NOT_AVAILABLE", "screenshots": "None; headless tests do not render"})
+                                        if CURRENT_BUILD else "None; the previously passed 52 tests are referenced, not rerun"),
              "omitted": ["Original third-party JARs and source", "CI observer JAR", "full logs and profiles",
                          "user or player data", "imported art", "duplicate screenshots from the older standalone Menu Works suite"],
              "limitations": ["Fresh synthetic profiles, not the user's active Unyielding pack",
                              "Original geometric CI images, not a reproduction of imported Teto or other pack art",
-                             "The Menu Works provider case adds selection-competition coverage; the previous standalone suite is not repeated",
+                             ("The changed beta.2 product reruns the standalone regressions in this batch; historical beta.1 results do not establish beta.2 behavior"
+                              if CURRENT_BUILD else "The Menu Works provider case adds selection-competition coverage; the previous standalone suite is not repeated"),
                              "The original Drippy baseline passed inside a source run whose separate alongside case failed; only that passed baseline is reused",
                              BASELINE_VISUAL_LIMIT]}
     dump(EVIDENCE / "INDEX.json", index)
-    lines = ["# Original Drippy provider control", "", f"Status: **{status}**", "",
+    lines = ["# Menu Works combined hosted evidence" if CURRENT_BUILD else "# Original Drippy provider control", "", f"Status: **{status}**", "",
              f"Control run: [{index['runId']}]({index['runUrl']})", f"Harness commit: `{index['harnessCommit']}`", "",
-             f"Unchanged product: `{PRODUCT_NAME}`", f"Product SHA-256: `{PRODUCT_SHA256}`",
+             f"{'Current built product' if CURRENT_BUILD else 'Unchanged product'}: `{PRODUCT_NAME}`", f"Product SHA-256: `{PRODUCT_SHA256 or 'Not yet verified'}`",
              f"Product build commit: `{PRODUCT_COMMIT}`", "",
              f"[Prior completed verification and 137 original captures]({PRIOR_URL}/artifacts/{PRIOR_ARTIFACT})",
-             "The 52 unit tests, 9 development cases, and 6 Menu Works production cases were not repeated.", "",
+             ("The changed beta.2 product requires a new 52-test, nine-development-case and six-packaged-case regression run in this batch. The older results above are history, not verification of the new product."
+              if CURRENT_BUILD else "The 52 unit tests, 9 development cases, and 6 Menu Works production cases were not repeated."), "",
              f"The original Drippy baseline is reused unchanged from [run {BASELINE_RUN}]({BASELINE_URL}/artifacts/{BASELINE_ARTIFACT}), harness `{BASELINE_COMMIT}`. Its eight checks passed; that source run failed in a different scenario. No new baseline JVM was launched.",
-             "Menu Works was absent from the reused baseline process. Its top-level product hash identifies the delivered JAR, not an installed baseline mod.", "",
-             "| Control | Result | Early capture | Source run | Reused |", "|---|---|---|---|---|"]
+             "Menu Works was absent from the reused baseline process. Its top-level product hash identifies the delivered JAR, not an installed baseline mod.", ""]
+    if CURRENT_BUILD:
+        lines += [f"Current standalone verification: **{standalone_status['status']}**. [Unchanged standalone index](standalone-verification/INDEX.md).",
+                  f"The nested index's `{standalone_index.get('artifactName', 'unavailable')}` names its staging scope. It was not separately uploaded; the downloadable container is `{index['artifactName']}`.", ""]
+    lines += ["| Control | Result | Early capture | Source run | Reused |", "|---|---|---|---|---|"]
     for row in outcomes:
         lines.append(f"| {row['scenario']} | {row['status']} | {row['captureStatus']} | [{row['runId']}]({row['runUrl']}) | {row['reused']} |")
     lines += ["", "## Original screenshots", "", "| Scenario / file | Phase | Source run | SHA-256 |", "|---|---|---|---|"]
@@ -793,10 +1035,11 @@ def stage() -> None:
     lines += ["", "Early images require actual provider identity/origin and live pre-handoff observations on both sides of the X11 capture, in the same JVM process. Drippy uses its actual running/thread/frame fields; Menu Works uses its actual public diagnostics.",
               BASELINE_VISUAL_LIMIT,
               "Only original procedural geometry is configured for the early artwork. Original third-party binaries, the CI observer, full profiles, and full logs are excluded.",
-              "Headless test screenshots: none; no headless tests ran in this added control.", ""]
+              ("Headless test screenshots: none; current JUnit XML and HTML results are preserved under standalone-verification/unit-tests/."
+               if CURRENT_BUILD else "Headless test screenshots: none; no headless tests ran in this added control."), ""]
     (EVIDENCE / "INDEX.md").write_text("\n".join(lines), encoding="utf-8")
     reused_images = sum(bool(row["reused"]) for row in images)
-    print(f"Staged {len(images) - reused_images} new and {reused_images} unchanged reused captures; overall {status}; baseline and previous suites were not rerun.", flush=True)
+    print(f"Staged {len(images) - reused_images} new and {reused_images} unchanged reused captures; overall {status}; baseline was not rerun; current-build regression mode={CURRENT_BUILD}.", flush=True)
     if status != "PASS":
         raise RuntimeError("Control evidence is incomplete or failed; see the staged index and scenario reports")
 
@@ -814,15 +1057,27 @@ def main() -> None:
             if not shutil.which(tool):
                 raise ValueError("Required hosted dependency is missing: " + tool)
         product = verify_product()
+        summary.update(provenance())
         if not safe(OBSERVER).is_file():
             raise ValueError("The separate CI-only Drippy observer has not been compiled")
-        dump(ROOT / "build/drippy-control/reuse-manifest.json", {
-            **provenance(), "status": "PASS", "product": PRODUCT_NAME, "bytes": PRODUCT_BYTES,
-            "sha256": PRODUCT_SHA256, "sourceArtifactId": PRIOR_ARTIFACT,
-            "sourceArtifactUrl": PRIOR_URL + "/artifacts/" + PRIOR_ARTIFACT,
-            "sourceArtifactZipSha256": PRIOR_ZIP_SHA256, "productRebuilt": False,
-            "observerSha256": digest(OBSERVER), "observerScope": "New CI-only observation, excluded from product and evidence",
-            "priorSuitesRerun": False})
+        identity = {**provenance(), "status": "PASS", "product": PRODUCT_NAME, "bytes": PRODUCT_BYTES,
+                    "sha256": PRODUCT_SHA256, "productRebuilt": CURRENT_BUILD,
+                    "observerSha256": digest(OBSERVER), "observerScope": "New CI-only observation, excluded from product and evidence",
+                    "priorSuccessfulJobsRerun": False,
+                    "standaloneRegressionsRunForChangedProduct": CURRENT_BUILD}
+        if CURRENT_BUILD:
+            dump(ROOT / "build/drippy-control/product-build-manifest.json", {
+                **identity, "sourceKind": "Current hosted build and completed standalone regressions",
+                "sourceIndex": "standalone-verification/INDEX.json", "sourceIndexSha256": digest(STANDALONE / "INDEX.json"),
+                "sourceArtifactSeparatelyUploaded": False, "currentUnitTestsPassed": 52,
+                "currentDevelopmentScenariosPassed": 9, "currentProductionScenariosPassed": 6,
+                "oldProductUsed": False,
+                "reasonForRebuild": "Correct the verified original-Drippy coexistence draw order while preserving title and standalone loading behavior"})
+        else:
+            dump(ROOT / "build/drippy-control/reuse-manifest.json", {
+                **identity, "sourceArtifactId": PRIOR_ARTIFACT,
+                "sourceArtifactUrl": PRIOR_URL + "/artifacts/" + PRIOR_ARTIFACT,
+                "sourceArtifactZipSha256": PRIOR_ZIP_SHA256})
         # Reuse the exact verified official installer/manifest launcher code;
         # redirect all new installation/profile writes to this control's sandbox.
         launcher.BASE = BASE
@@ -839,13 +1094,14 @@ def main() -> None:
             summary["scenarios"].append(launch(scenario, manifests, libraries, assets, asset_index,
                                                 product, dependencies, fixtures))
         if digest(product) != PRODUCT_SHA256:
-            raise ValueError("The original product source bytes changed during control execution")
+            raise ValueError("The verified product source bytes changed during control execution")
         summary["status"] = "PASS"
     except BaseException as error:
         summary["status"] = "FAIL"
         summary["failure"] = f"{type(error).__name__}: {error}"
         raise
     finally:
+        summary.update(provenance())
         summary["finishedUtc"] = utc()
         dump(ROOT / "build/drippy-control/run-summary.json", summary)
         stage()

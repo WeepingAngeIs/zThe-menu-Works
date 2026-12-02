@@ -18,8 +18,9 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * Optional decoration of the later Minecraft resource overlay. The original overlay always
- * renders first and owns progress, errors, completion, handoff and dismissal. This class is
+ * Optional decoration of the later Minecraft resource overlay. The original overlay
+ * and all callbacks inside its outer render call finish first; they own progress,
+ * errors, completion, handoff and dismissal. This class is
  * never an early-window service and never runs before ordinary mod discovery.
  */
 public final class LoadingScenes {
@@ -222,6 +223,7 @@ public final class LoadingScenes {
         result.put("loadingTextureBytes", textures == null ? 0 : textures.nativePixelBytes());
         result.put("animationFrame", textures == null ? -1 : textures.uploadedFrame("builtin:orbit.gif"));
         result.put("progressSource", "ReloadInstance.getActualProgress()");
+        result.put("renderBoundary", "GameRenderer outer Overlay.render returned");
         result.put("bootstrapCustomization", false);
         return result;
     }

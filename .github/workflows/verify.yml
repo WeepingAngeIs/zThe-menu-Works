@@ -29,10 +29,21 @@ jobs:
           gradle --no-daemon build acceptanceJar
       - name: Single installable JAR and checksums
         run: python3 tools/verify_package.py
+      - name: Compile disposable compatibility observer for the corrected candidate
+        if: contains(github.event.head_commit.message, '[drippy-fix]')
+        run: gradle --no-daemon drippyAcceptanceJar
+      - name: Reuse independently passing original Drippy baseline
+        if: contains(github.event.head_commit.message, '[drippy-fix]')
+        uses: actions/download-artifact@v4
+        with:
+          name: menu-works-drippy-control-46811958782-c375a83bac9fb9e1510c721adb4d25fc53adff52
+          run-id: 46811958782
+          github-token: ${{ github.token }}
+          path: build/reused-drippy-control
       - name: Virtual display dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb xauth x11-utils imagemagick libgl1-mesa-dri libglx-mesa0
+          sudo apt-get install -y -qq --no-install-recommends xvfb xauth x11-utils imagemagick libgl1-mesa-dri libglx-mesa0
       - name: Real client acceptance
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -68,13 +79,33 @@ jobs:
       - name: Stage original evidence and provenance
         if: always()
         run: python3 tools/capture_bootstrap.py index
+      - name: Corrected candidate with original Drippy pair installed
+        if: success() && contains(github.event.head_commit.message, '[drippy-fix]')
+        env:
+          MENUWORKS_CURRENT_BUILD: 'true'
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          ALSOFT_DRIVERS: 'null'
+        run: |
+          timeout 1050s xvfb-run -a -s '-screen 0 1920x1080x24' python3 tools/drippy_control.py
+      - name: Consolidate current candidate and reused baseline evidence
+        if: always() && contains(github.event.head_commit.message, '[drippy-fix]')
+        env:
+          MENUWORKS_CURRENT_BUILD: 'true'
+        run: python3 tools/drippy_control.py index
       - name: Artifacts
-        if: always()
+        if: always() && !contains(github.event.head_commit.message, '[drippy-fix]')
         uses: actions/upload-artifact@v4
         with:
           name: menu-works-evidence-${{ github.run_id }}-${{ github.sha }}
           path: build/evidence/
           if-no-files-found: warn
+      - name: One consolidated candidate evidence artifact
+        if: always() && contains(github.event.head_commit.message, '[drippy-fix]')
+        uses: actions/upload-artifact@v4
+        with:
+          name: menu-works-batch-evidence-${{ github.run_id }}-${{ github.sha }}
+          path: build/drippy-evidence/
+          if-no-files-found: error
   drippy_control:
     if: github.event.repository.private == false && contains(github.event.head_commit.message, '[drippy-control]')
     runs-on: ubuntu-24.04

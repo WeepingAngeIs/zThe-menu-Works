@@ -3,6 +3,6 @@
   "minVersion": "0.8",
   "package": "dev.anya.themenuworks.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["LoadingOverlayMixin", "NeoForgeLoadingOverlayMixin"],
+  "client": ["LoadingOverlayAccessor", "GameRendererLoadingMixin"],
   "injectors": {"defaultRequire": 0}
 }

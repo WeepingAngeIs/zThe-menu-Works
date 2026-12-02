@@ -23,6 +23,7 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.loading.FMLLoader;
 import net.neoforged.fml.loading.ImmediateWindowHandler;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforgespi.earlywindow.ImmediateWindowProvider;
@@ -53,12 +54,11 @@ import java.util.concurrent.CompletableFuture;
 /** Hosted-only observer. Deliberately has no imports from the Menu Works product. */
 @Mod(value = "themenuworks_acceptance", dist = Dist.CLIENT)
 public final class DrippyAcceptance {
-    private static final String PRODUCT_SHA = "241aa08b7de1cd66ff69e2927f7adb61aec645425419ab46ac25a382925e1868";
     private static final String DRIPPY_PROVIDER = "de.keksuccino.drippyloadingscreen.earlywindow.window.DrippyEarlyWindowProvider";
     private static final String WORKS_PROVIDER = "dev.anya.themenuworks.bootstrap.BootstrapWindow";
     private static final String WORKS_TITLE = "dev.anya.themenuworks.client.WorksTitleScreen";
     private static final String EDITOR = "dev.anya.themenuworks.client.EditorScreen";
-    private static final String CAPTURE_BOUNDARY = "GameRenderer outer Overlay.render returned; GuiGraphics.flush before main render-target read";
+    private static final String CAPTURE_BOUNDARY = "NeoForge RenderFrameEvent.Post after GameRenderer.render returned; GuiGraphics.flush before main render-target read";
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Map<String, Object> REPORT = new LinkedHashMap<>();
     private static final List<Map<String, Object>> CHECKS = new ArrayList<>();
@@ -83,6 +83,10 @@ public final class DrippyAcceptance {
     private static String titleLayoutBefore, bootstrapLayoutBefore;
     private static String loadingLayoutBefore;
     private static boolean saveConfirmed;
+    private static long renderFrameSequence, pendingFrameSequence;
+    private static boolean renderFrameOpen;
+    private static LoadingOverlay pendingOverlay;
+    private static GuiGraphics pendingGraphics;
 
     private static final class Session {
         final int id;
@@ -92,6 +96,7 @@ public final class DrippyAcceptance {
         int productSamplesBeforeFrame, productCallbacksThisFrame, framesWithFreshProductCallback;
         int finiteRawProgressFrames, outOfRangeRawProgressFrames, nonFiniteRawProgressFrames, droppedRawProgressSamples;
         boolean renderInProgress, productCallbackFresh, productCustomThisFrame, productPixelProof;
+        long renderFrameSequence;
         ReloadInstance actualReload;
         float minProgress = 1, maxProgress;
         Float minRawProgress, maxRawProgress;
@@ -104,6 +109,7 @@ public final class DrippyAcceptance {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("sessionId", id); row.put("overlayClass", overlayClass);
             row.put("captureBoundary", CAPTURE_BOUNDARY);
+            row.put("renderFrameSequence", renderFrameSequence);
             row.put("frames", frames); row.put("preTickFrames", preTickFrames);
             row.put("doneFrames", doneFrames); row.put("beforeDoneFrames", beforeDoneFrames);
             row.put("minRawActualProgress", minRawProgress); row.put("maxRawActualProgress", maxRawProgress);
@@ -144,7 +150,7 @@ public final class DrippyAcceptance {
         Files.createDirectories(output);
         config = Minecraft.getInstance().gameDirectory.toPath().resolve("config");
         REPORT.put("scenario", scenario); REPORT.put("startedUtc", Instant.now().toString());
-        REPORT.put("execution", "Hosted production forgeclient; unchanged original dependency JARs; optional byte-exact prior Menu Works JAR; separate CI observer only");
+        REPORT.put("execution", "Hosted production forgeclient; unchanged original dependency JARs; optional exact SHA-pinned Menu Works JAR; separate CI observer only");
         REPORT.put("captureBoundary", CAPTURE_BOUNDARY);
         REPORT.put("checks", CHECKS); REPORT.put("captures", CAPTURES);
         REPORT.put("expectedProvider", expectedProvider); REPORT.put("processId", ProcessHandle.current().pid());
@@ -159,6 +165,8 @@ public final class DrippyAcceptance {
         initialized = true;
         NeoForge.EVENT_BUS.addListener(this::tick);
         NeoForge.EVENT_BUS.addListener(this::screenRendered);
+        NeoForge.EVENT_BUS.addListener(this::frameStarting);
+        NeoForge.EVENT_BUS.addListener(this::frameRendered);
     }
 
     private static void attachProductObserver() {
@@ -203,6 +211,7 @@ public final class DrippyAcceptance {
         if (!initialized || finished || observerFailure != null) return false;
         try {
             if (Minecraft.getInstance().getOverlay() != overlay) return false;
+            require(renderFrameOpen && pendingOverlay == null, "Missing or overlapping render-frame observation bracket");
             Session session = session(overlay);
             require(!session.renderInProgress, "Overlapping outer overlay observations");
             if (session.actualReload == null) session.actualReload = (ReloadInstance) field(LoadingOverlay.class, "reload").get(overlay);
@@ -210,17 +219,57 @@ public final class DrippyAcceptance {
             session.productCallbacksThisFrame = 0;
             session.productCallbackFresh = false;
             session.productCustomThisFrame = false;
+            session.renderFrameSequence = renderFrameSequence;
             session.renderInProgress = true;
             return true;
         } catch (Throwable error) { observerFailure = error; return false; }
     }
 
-    /** Called after GameRenderer's overlay call returned, including all native/mod callbacks. */
+    /** Latches arguments only; another outer wrapper may still decorate after this returns. */
+    public static void deferNativeObservation(LoadingOverlay overlay, GuiGraphics graphics) {
+        if (!initialized || finished) return;
+        try {
+            Session session = SESSION_BY_OVERLAY.get(overlay);
+            require(renderFrameOpen && pendingOverlay == null && session != null && session.renderInProgress,
+                    "Invalid pending final-frame observation");
+            pendingOverlay = overlay;
+            pendingGraphics = graphics;
+            pendingFrameSequence = renderFrameSequence;
+        } catch (Throwable error) { observerFailure = error; }
+    }
+
+    private void frameStarting(RenderFrameEvent.Pre event) {
+        if (!initialized || finished) return;
+        try {
+            require(!renderFrameOpen && pendingOverlay == null, "Previous render-frame observation did not close");
+            renderFrameSequence++;
+            renderFrameOpen = true;
+        } catch (Throwable error) { observerFailure = error; }
+    }
+
+    private void frameRendered(RenderFrameEvent.Post event) {
+        if (!initialized || finished) return;
+        try {
+            require(renderFrameOpen, "RenderFrameEvent.Post had no matching Pre");
+            if (pendingOverlay != null) {
+                require(pendingFrameSequence == renderFrameSequence, "Pending loading capture came from an earlier frame");
+                observeNative(pendingOverlay, pendingGraphics);
+            }
+        } catch (Throwable error) { observerFailure = error; }
+        finally {
+            pendingOverlay = null;
+            pendingGraphics = null;
+            renderFrameOpen = false;
+        }
+    }
+
+    /** Runs at the frame-post event, after every GameRenderer operation wrapper returned. */
     public static void observeNative(LoadingOverlay overlay, GuiGraphics graphics) {
         Session session = SESSION_BY_OVERLAY.get(overlay);
         try {
             if (!initialized || finished) return;
             require(session != null && session.renderInProgress, "Missing outer overlay observation bracket");
+            require(session.renderFrameSequence == renderFrameSequence, "Loading callback bracket belongs to an earlier frame");
             Minecraft mc = Minecraft.getInstance();
             if (mc.getOverlay() != overlay) return;
             require(++session.frames <= 24000, "Loading frame observation bound exceeded");
@@ -462,15 +511,23 @@ public final class DrippyAcceptance {
         REPORT.put("minecraft", SharedConstants.getCurrentVersion().getName()); REPORT.put("java", System.getProperty("java.version"));
         REPORT.put("productPresent", productPresent);
         if (productPresent) {
-            require(PRODUCT_SHA.equals(required("themenuworks.expectedSha256")), "The requested Menu Works JAR is not the prior tested binary");
+            String expectedHash = required("themenuworks.expectedSha256");
+            require(expectedHash.matches("[0-9a-f]{64}"), "Expected product SHA-256 is not 64 lowercase hexadecimal digits");
+            String expectedVersion = required("themenuworks.expectedVersion");
+            require(Set.of("0.3.0-beta.1", "0.3.0-beta.2").contains(expectedVersion), "Unexpected requested Menu Works version: " + expectedVersion);
+            String productVersion = ModList.get().getModContainerById("themenuworks").orElseThrow().getModInfo().getVersion().toString();
+            require(productVersion.equals(expectedVersion), "Unexpected Menu Works product version: " + productVersion);
+            versions.put("themenuworks", productVersion);
             Path requested = Path.of(required("themenuworks.expectedJar")).toRealPath();
-            require(PRODUCT_SHA.equals(hash(requested)), "Expected product file differs from the prior tested binary");
+            require(expectedHash.equals(hash(requested)), "Expected product file differs from the requested hosted binary");
             Class<?> main = Class.forName("dev.anya.themenuworks.MenuWorks");
             Path actual = physicalArchive(main);
-            require(PRODUCT_SHA.equals(hash(actual)), "Loaded product archive differs from the prior tested binary");
-            REPORT.put("productJarSha256", PRODUCT_SHA); REPORT.put("productJarBytes", Files.size(actual)); REPORT.put("productOrigin", actual.toString());
+            require(expectedHash.equals(hash(actual)), "Loaded product archive differs from the requested hosted binary");
+            REPORT.put("expectedProductVersion", expectedVersion); REPORT.put("productVersion", productVersion);
+            REPORT.put("productJarSha256", expectedHash);
+            REPORT.put("productJarBytes", Files.size(actual)); REPORT.put("productOrigin", actual.toString());
         }
-        check("production-original-binaries", "Production launcher, exact dependency versions and scenario product presence verified; any installed Menu Works binary matches its prior tested SHA-256");
+        check("production-original-binaries", "Production launcher, exact dependency versions and scenario product presence verified; any installed Menu Works binary matches its requested hosted SHA-256");
     }
 
     private static Map<String, Object> providerSnapshot() throws Exception {
@@ -506,6 +563,7 @@ public final class DrippyAcceptance {
         Map<String, Object> capture = new LinkedHashMap<>();
         capture.put("file", name); capture.put("sessionId", session.id); capture.put("overlayClass", session.overlayClass);
         capture.put("captureBoundary", CAPTURE_BOUNDARY);
+        capture.put("renderFrameSequence", session.renderFrameSequence);
         capture.put("nativeFrame", session.frames);
         capture.put("productCallbackFresh", session.productCallbackFresh);
         capture.put("productCallbacksThisFrame", session.productCallbacksThisFrame);

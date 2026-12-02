@@ -36,7 +36,7 @@ with zipfile.ZipFile(product) as outer:
         assert inner.testzip() is None
         metadata = tomllib.loads(inner.read("META-INF/neoforge.mods.toml").decode())
         assert [mod["modId"] for mod in metadata["mods"]] == ["themenuworks"]
-        assert metadata["mods"][0]["version"] == "0.3.0-beta.1"
+        assert metadata["mods"][0]["version"] == "0.3.0-beta.2"
         assert not any(name.endswith(".jar") for name in inner_names)
         assert not any(name.startswith("META-INF/services/") and not name.endswith("/") for name in inner_names)
         assert not ({name for name in names if name.endswith(".class")} & {name for name in inner_names if name.endswith(".class")}), "Duplicate classes across loader layers"

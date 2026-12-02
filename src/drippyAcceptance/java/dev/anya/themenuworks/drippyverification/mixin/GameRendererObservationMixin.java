@@ -10,7 +10,7 @@ import net.minecraft.client.renderer.GameRenderer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/** Reads the final overlay composite after all of that call's tail/return callbacks. */
+/** Latches a genuine overlay call; RenderFrameEvent.Post reads its final composite. */
 @Mixin(value = GameRenderer.class, priority = 500, remap = false)
 public abstract class GameRendererObservationMixin {
     @WrapOperation(method = "render", at = @At(value = "INVOKE",
@@ -22,6 +22,6 @@ public abstract class GameRendererObservationMixin {
         boolean observe = overlay instanceof LoadingOverlay loading && DrippyAcceptance.beforeOverlayRender(loading);
         // Preserve the genuine operation and every original argument exactly once.
         original.call(overlay, graphics, mouseX, mouseY, partialTick);
-        if (observe) DrippyAcceptance.observeNative((LoadingOverlay) overlay, graphics);
+        if (observe) DrippyAcceptance.deferNativeObservation((LoadingOverlay) overlay, graphics);
     }
 }
