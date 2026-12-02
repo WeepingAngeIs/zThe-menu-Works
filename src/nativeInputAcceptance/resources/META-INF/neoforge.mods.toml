@@ -1,0 +1,22 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="All Rights Reserved"
+[[mods]]
+modId="themenuworks_native_input_acceptance"
+version="1.0.0"
+displayName="Menu Works disposable native input observer (not shipped)"
+description='''Read-only telemetry and original final-frame captures; all input comes from XTest on the disposable hosted display.'''
+[[mixins]]
+config="themenuworks.native-input-acceptance.mixins.json"
+[[dependencies.themenuworks_native_input_acceptance]]
+modId="themenuworks"
+type="required"
+versionRange="[0.3.0-beta.2]"
+ordering="AFTER"
+side="CLIENT"
+[[dependencies.themenuworks_native_input_acceptance]]
+modId="fancymenu"
+type="required"
+versionRange="[3.9.12]"
+ordering="AFTER"
+side="CLIENT"

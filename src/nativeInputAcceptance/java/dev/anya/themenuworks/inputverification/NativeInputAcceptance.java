@@ -1,0 +1,184 @@
+package dev.anya.themenuworks.inputverification;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.components.AbstractButton;
+import net.minecraft.client.gui.screens.Screen;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.fml.ModList;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.loading.FMLLoader;
+import org.lwjgl.glfw.GLFW;
+import org.lwjgl.glfw.GLFWNativeX11;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** Read-only final-frame and native-input telemetry. All interaction is external XTest input. */
+@Mod(value = "themenuworks_native_input_acceptance", dist = Dist.CLIENT)
+public final class NativeInputAcceptance {
+    private static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final String EDITOR = "dev.anya.themenuworks.client.EditorScreen";
+    private static final String PRODUCT_HASH = "d8a03c63608800d4566047f697ad6c52c387acca0f63b8de3ca35c59556e3404";
+    private static final Map<String, Object> REPORT = new LinkedHashMap<>();
+    private static final List<Map<String, Object>> CAPTURES = new ArrayList<>(), EVENTS = new ArrayList<>();
+    private static final Map<String, Integer> KEY_PRESSES = new LinkedHashMap<>();
+    private static Path output;
+    private static boolean active, finished;
+    private static int frames, stableFrames;
+    private static String previousState = "", lastRequest = "";
+
+    public NativeInputAcceptance() throws Exception {
+        require("true".equals(System.getenv("GITHUB_ACTIONS")), "Hosted observer only");
+        require("github-hosted".equals(System.getenv("RUNNER_ENVIRONMENT")), "Standard hosted runner required");
+        output = Path.of(System.getProperty("themenuworks.nativeinput.output")).toAbsolutePath().normalize();
+        require(output.startsWith(Path.of(System.getenv("GITHUB_WORKSPACE")).resolve("run-native-input")), "Output escaped fixture");
+        Files.createDirectories(output);
+        require(Runtime.version().feature() == 21 && FMLLoader.isProduction() && FMLLoader.launcherHandlerName().equals("forgeclient"), "Expected Java 21 production forgeclient runtime");
+        Map<String, String> versions = new LinkedHashMap<>();
+        for (String id : List.of("minecraft", "neoforge", "themenuworks", "fancymenu", "drippyloadingscreen", "konkrete", "melody"))
+            versions.put(id, ModList.get().getModContainerById(id).orElseThrow().getModInfo().getVersion().toString());
+        require(versions.equals(Map.of("minecraft", "1.21.1", "neoforge", "21.1.249", "themenuworks", "0.3.0-beta.2",
+                "fancymenu", "3.9.12", "drippyloadingscreen", "3.1.5", "konkrete", "1.9.9", "melody", "1.0.10")), "Runtime version mismatch: " + versions);
+        Path product = Path.of(System.getProperty("themenuworks.nativeinput.product"));
+        require(Files.size(product) == 193690 && hash(Files.readAllBytes(product)).equals(PRODUCT_HASH), "Candidate changed");
+        JsonObject inputs = JsonParser.parseString(Files.readString(output.resolve("retained-inputs.json"))).getAsJsonObject();
+        for (var entry : inputs.getAsJsonArray("dependencies")) {
+            var pin = entry.getAsJsonObject();
+            Path jar = product.getParent().resolve(pin.get("file").getAsString());
+            require(Files.size(jar) == pin.get("bytes").getAsLong() && hash(Files.readAllBytes(jar)).equals(pin.get("sha256").getAsString()), "Retained dependency changed: " + jar.getFileName());
+        }
+        REPORT.put("runId", System.getenv("GITHUB_RUN_ID")); REPORT.put("harnessCommit", System.getenv("GITHUB_SHA"));
+        REPORT.put("productSha256", PRODUCT_HASH); REPORT.put("versions", versions); REPORT.put("java", Runtime.version().toString());
+        REPORT.put("production", FMLLoader.isProduction()); REPORT.put("launchTarget", FMLLoader.launcherHandlerName()); REPORT.put("startedUtc", Instant.now().toString());
+        REPORT.put("scope", "Post-title native XTest resize/input only; no new early-provider test, no simulated screen input or renderer");
+        REPORT.put("captures", CAPTURES); REPORT.put("nativeEvents", EVENTS);
+        active = true;
+        write("observer-result.json", Map.of("status", "OBSERVING", "runtime", REPORT));
+    }
+
+    public static void nativeKey(long window, int key, int scan, int action, int modifiers) {
+        if (!active || finished) return;
+        if (action == GLFW.GLFW_PRESS) KEY_PRESSES.merge(Integer.toString(key), 1, Integer::sum);
+        if (EVENTS.size() < 2048) EVENTS.add(Map.of("kind", "KeyboardHandler.keyPress", "epochMillis", System.currentTimeMillis(),
+                "window", window, "key", key, "scan", scan, "action", action, "modifiers", modifiers));
+    }
+
+    public static void afterFrame() {
+        if (!active || finished) return;
+        try {
+            frames++;
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.screen == null || mc.getWindow().getWidth() <= 0 || mc.getWindow().getHeight() <= 0) return;
+            Map<String, Object> state = snapshot(mc);
+            String signature = state.get("screenIdentity") + ":" + state.get("windowWidth") + ":" + state.get("windowHeight") + ":" + state.get("fullscreen") + ":" + state.get("overlay");
+            stableFrames = signature.equals(previousState) ? stableFrames + 1 : 0;
+            previousState = signature; state.put("stableFrames", stableFrames);
+            if (frames % 4 == 0) write("state.json", state);
+            Path request = output.resolve("capture-request.json");
+            if (!Files.isRegularFile(request)) return;
+            require(Files.size(request) < 4096, "Oversized request");
+            JsonObject command = JsonParser.parseString(Files.readString(request)).getAsJsonObject();
+            String id = command.get("id").getAsString();
+            if (id.equals(lastRequest)) return;
+            require(id.matches("[a-z0-9-]{1,64}"), "Invalid request name");
+            if (command.has("finish")) {
+                REPORT.put("status", "COMPLETE"); REPORT.put("finishedUtc", Instant.now().toString());
+                REPORT.put("frames", frames); REPORT.put("finalState", state);
+                write("observer-result.json", REPORT); write(id + ".ack.json", Map.of("status", "COMPLETE"));
+                lastRequest = id; finished = true; return;
+            }
+            if (stableFrames < 15 || mc.getOverlay() != null) return;
+            Path png = output.resolve(id + ".png");
+            Set<Integer> colors = new HashSet<>();
+            try (NativeImage pixels = Screenshot.takeScreenshot(mc.getMainRenderTarget())) {
+                for (int y = 0; y < pixels.getHeight(); y += Math.max(1, pixels.getHeight() / 80))
+                    for (int x = 0; x < pixels.getWidth(); x += Math.max(1, pixels.getWidth() / 100)) colors.add(pixels.getPixelRGBA(x, y));
+                pixels.writeToFile(png);
+            }
+            Map<String, Object> capture = new LinkedHashMap<>(state);
+            capture.put("file", png.getFileName().toString()); capture.put("sha256", hash(Files.readAllBytes(png)));
+            capture.put("uniqueSampledColors", colors.size()); capture.put("runId", System.getenv("GITHUB_RUN_ID"));
+            capture.put("harnessCommit", System.getenv("GITHUB_SHA")); capture.put("productSha256", PRODUCT_HASH);
+            capture.put("captureBoundary", "Unmodified framebuffer after complete GameRenderer.render; no crop, overlay, annotation or client pause");
+            CAPTURES.add(capture); write(id + ".capture.json", capture); write(id + ".ack.json", capture);
+            lastRequest = id;
+        } catch (Throwable error) { fail(error); }
+    }
+
+    private static Map<String, Object> snapshot(Minecraft mc) throws Exception {
+        Screen screen = mc.screen;
+        long handle = mc.getWindow().getWindow(); int[] w = {0}, h = {0}; GLFW.glfwGetWindowSize(handle, w, h);
+        Map<String, Object> state = new LinkedHashMap<>();
+        state.put("epochMillis", System.currentTimeMillis()); state.put("frame", frames); state.put("processId", ProcessHandle.current().pid());
+        state.put("screen", screen.getClass().getName()); state.put("screenIdentity", System.identityHashCode(screen));
+        state.put("screenTitle", screen.getTitle().getString()); state.put("overlay", mc.getOverlay() == null ? "none" : mc.getOverlay().getClass().getName());
+        state.put("windowId", GLFWNativeX11.glfwGetX11Window(handle)); state.put("windowWidth", w[0]); state.put("windowHeight", h[0]);
+        state.put("framebufferWidth", mc.getWindow().getWidth()); state.put("framebufferHeight", mc.getWindow().getHeight());
+        state.put("guiWidth", screen.width); state.put("guiHeight", screen.height); state.put("requestedGuiScale", mc.options.guiScale().get());
+        state.put("fullscreen", mc.getWindow().isFullscreen()); state.put("monitorAttached", GLFW.glfwGetWindowMonitor(handle) != 0);
+        state.put("focused", GLFW.glfwGetWindowAttrib(handle, GLFW.GLFW_FOCUSED) == GLFW.GLFW_TRUE);
+        state.put("nativeKeyPresses", new LinkedHashMap<>(KEY_PRESSES));
+        List<Map<String, Object>> buttons = new ArrayList<>();
+        for (var child : screen.children()) if (child instanceof AbstractButton button && button.visible) {
+            buttons.add(Map.of("label", button.getMessage().getString(), "active", button.active,
+                    "x", button.getX(), "y", button.getY(), "width", button.getWidth(), "height", button.getHeight(),
+                    "physicalX", (button.getX() + button.getWidth() / 2.0) * w[0] / screen.width,
+                    "physicalY", (button.getY() + button.getHeight() / 2.0) * h[0] / screen.height));
+        }
+        state.put("buttons", buttons);
+        if (screen.getClass().getName().equals(EDITOR)) {
+            Map<String, Object> editor = new LinkedHashMap<>();
+            Object draft = field(screen.getClass(), "draft").get(screen);
+            editor.put("draft", JSON.toJsonTree(draft)); editor.put("draftSha256", hash(JSON.toJson(draft).getBytes(StandardCharsets.UTF_8)));
+            for (String name : List.of("selected", "dirty", "preview", "busy", "canvasScale", "canvasX", "canvasY", "toolbarBottom")) editor.put(name, field(screen.getClass(), name).get(screen));
+            editor.put("positions", JSON.toJsonTree(field(screen.getClass(), "positions").get(screen)));
+            Object textures = field(screen.getClass(), "textures").get(screen);
+            editor.put("assetsReady", field(screen.getClass(), "pending").get(screen) == null && textures != null && (boolean) call(textures, "ready"));
+            if (textures != null) {
+                Method frame = textures.getClass().getDeclaredMethod("uploadedFrame", String.class); frame.setAccessible(true);
+                editor.put("uploadedOrbitFrame", frame.invoke(textures, "builtin:orbit.gif"));
+                editor.put("decodedBytes", call(textures, "decodedBytes")); editor.put("nativePixelBytes", call(textures, "nativePixelBytes"));
+                editor.put("maxTextureStepNanos", call(textures, "maxStepNanos"));
+            }
+            state.put("editor", editor);
+        }
+        return state;
+    }
+
+    private static Object call(Object target, String name) throws Exception {
+        Method method = target.getClass().getDeclaredMethod(name); method.setAccessible(true); return method.invoke(target);
+    }
+    private static Field field(Class<?> type, String name) throws Exception {
+        Field f = type.getDeclaredField(name); f.setAccessible(true); return f;
+    }
+    private static String hash(byte[] bytes) throws Exception { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)); }
+    private static void require(boolean okay, String message) { if (!okay) throw new IllegalStateException(message); }
+    private static void write(String name, Object value) throws Exception {
+        Path path = output.resolve(name), temp = output.resolve(name + ".tmp");
+        Files.writeString(temp, JSON.toJson(value) + "\n"); Files.move(temp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+    }
+    private static void fail(Throwable error) {
+        finished = true; error.printStackTrace();
+        try { REPORT.put("status", "FAIL"); REPORT.put("error", error.toString()); write("observer-result.json", REPORT); }
+        catch (Exception ignored) { }
+    }
+}
