@@ -1,5 +1,23 @@
 # Screenshot evidence
 
+## Approved music beta.3 handoff: 11 new and 197 reused originals
+
+[Run 46848977553](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/46848977553)
+passed at harness commit `9e3ce5b698c185d6dfe97986ffeb1b306565d8d0`, with the unchanged
+Menu Works beta.2 JAR and exact approved Music Presets beta.3. The
+[single named artifact](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/46848977553/artifacts/15589225852)
+contains **208 original in-game captures**: 11 new title/world/handoff/return/reload
+frames and 197 reused originals, each keeping its actual run identity. Seven new
+PCM clips and 1031 source observations establish zero observed music overlap in
+the correctly configured fixture. All 402 indexed payload sizes/hashes and the
+original ZIP digest were checked after download.
+
+See [the exact candidate pair, complete capture map and scope](BETA3_HANDOFF.md).
+This is a generic external MUSIC handoff with a disposable NeoForge world; the
+already passing actual Cobblemon battle remains attributed to zC-R-M run
+46834333650. No new early-window image or headless screenshot is claimed.
+No production implementation, legacy mod, private asset or user profile changed.
+
 ## Focused music coexistence: 21 new and 176 reused original captures
 
 [Run 46834582789](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/46834582789)

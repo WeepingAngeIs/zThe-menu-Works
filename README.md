@@ -6,6 +6,8 @@ This is a **client-only beta candidate**. It edits its own local layouts/assets;
 
 The first layout is clearly marked **Demonstration layout** and includes an original geometric orbit animation. The existing Unyielding artwork is not included in the JAR.
 
+The same unchanged candidate also passed integration with the approved **Cobblemon Reactive Music Presets 0.1.0-beta.3** through native world entry, synthetic external-music handoff, return to the custom title and resource reload. All five original loading dependencies stayed installed; the disposable fixture configured one music owner. See [the exact pair, run, 208 original captures, output recordings and private-config limits](docs/BETA3_HANDOFF.md).
+
 ## Open the editor
 
 Use **Menu Works** on the title screen or press **F8**. On The Menu Works' title, **Edit** opens the same editor and **Vanilla / F6** returns to the ordinary title for the current session.
@@ -150,6 +152,6 @@ Builds and tests for this branch run only on **free GitHub-hosted Ubuntu runners
 
 The authored test plan covers geometry, persistence, malformed assets, keyboard/editor interaction, and real client checks under Xvfb. **A plan or authored test is not a passing result.** Use the exact workflow run and evidence delivered with a particular JAR to determine which checks actually ran.
 
-See [Test plan and reporting boundaries](docs/TEST_PLAN.md). [Focused sound coexistence](docs/AUDIO_COEXISTENCE.md) passed with the exact authorized Music Presets beta.2: one music voice remained through real editor/title/reload/fallback paths when CRMP was the sole configured owner. Configuring FancyMenu's independent global track reproduced two audible tracks both with and without Menu Works; that existing ownership conflict remains. Full private Unyielding-pack integration, the missing actual Miku animation, physical audio and Windows-specific behavior remain outside this hosted fixture.
+See [Test plan and reporting boundaries](docs/TEST_PLAN.md). The [approved Music Presets beta.3 integration](docs/BETA3_HANDOFF.md) passed native world entry, current-context handoff, return to the custom title and reload with no overlap in 1031 channel observations. The [earlier beta.2 sound controls](docs/AUDIO_COEXISTENCE.md) retain the editor/title/reload/fallback evidence and the existing conflict when FancyMenu's independent global track is also configured. Full private Unyielding-pack integration, the missing actual Miku animation, physical audio and Windows-specific behavior remain outside these hosted fixtures.
 
 See [Verified same-JAR loading and Drippy coexistence](docs/VERIFIED_DRIPPY_BETA.md) for the exact 0.3.0-beta.2 JAR, successful focused run, 52 passing headless checks, nine passing development-client scenarios, six passing packaged standalone scenarios, two new coexistence cases, and the reused original Drippy baseline. Its one artifact contains 176 original captures with their source run/commit and exact JAR bindings. Completed checks were carried forward unchanged after an observer-only correction. The [0.3.0-beta.1 bootstrap report](docs/VERIFIED_BOOTSTRAP_BETA.md) and [0.2.0 loading report](docs/VERIFIED_LOADING_BETA.md) retain their own historical scope. [Screenshot evidence](docs/SCREENSHOT_EVIDENCE.md) records every batch. Headless checks have results but no screenshots.

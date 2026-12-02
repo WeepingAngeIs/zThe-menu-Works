@@ -1,5 +1,10 @@
 # Focused audio coexistence continuation
 
+This page retains the original **Music Presets beta.2** controls and their exact
+historical evidence. The later approved **beta.3** integration passed world
+handoff, native return to menu and reload in
+[run 46848977553](BETA3_HANDOFF.md), preserving this entire earlier batch unchanged.
+
 This continuation changes CI instrumentation only. The delivered Menu Works
 beta.2 JAR, its early provider and later loading overlay remain unchanged.
 
