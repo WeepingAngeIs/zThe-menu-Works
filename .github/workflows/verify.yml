@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   verify:
-    if: github.event.repository.private == false && !contains(github.event.head_commit.message, '[drippy-control]') && !contains(github.event.head_commit.message, '[audio-control]') && !contains(github.event.head_commit.message, '[handoff-control]') && !contains(github.event.head_commit.message, '[native-input]') && !contains(github.event.head_commit.message, '[toolbar-fix]') && !contains(github.event.head_commit.message, '[loading-beta3]') && !contains(github.event.head_commit.message, '[bootstrap-asset]') && !contains(github.event.head_commit.message, '[user-early]') && !contains(github.event.head_commit.message, '[user-early-negative]') && !contains(github.event.head_commit.message, '[user-early-missing]') && !contains(github.event.head_commit.message, '[saved-title-resize]')
+    if: github.event.repository.private == false && !contains(github.event.head_commit.message, '[drippy-control]') && !contains(github.event.head_commit.message, '[audio-control]') && !contains(github.event.head_commit.message, '[handoff-control]') && !contains(github.event.head_commit.message, '[native-input]') && !contains(github.event.head_commit.message, '[toolbar-fix]') && !contains(github.event.head_commit.message, '[loading-beta3]') && !contains(github.event.head_commit.message, '[bootstrap-asset]') && !contains(github.event.head_commit.message, '[user-early]') && !contains(github.event.head_commit.message, '[user-early-negative]') && !contains(github.event.head_commit.message, '[user-early-missing]') && !contains(github.event.head_commit.message, '[saved-title-resize]') && !contains(github.event.head_commit.message, '[drippy-beta4]')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -632,4 +632,48 @@ jobs:
         with:
           name: menu-works-saved-title-evidence-${{ github.run_id }}-${{ github.sha }}
           path: build/saved-title-resize-evidence/
+          if-no-files-found: error
+  drippy_beta4:
+    if: github.event.repository.private == false && contains(github.event.head_commit.message, '[drippy-beta4]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+          cache-read-only: true
+      - name: Reuse exact beta.4 and original control proof from the complete batch
+        uses: actions/download-artifact@v4
+        with:
+          name: menu-works-saved-title-evidence-47051023308-a1ea8472c101773d5d0f4132f45480028195f874
+          run-id: 47051023308
+          github-token: ${{ github.token }}
+          path: build/reused-beta4-saved-title
+      - name: Compile only the existing disposable early and handoff observer
+        run: |
+          python3 -m py_compile tools/drippy_beta4_control.py tools/drippy_control.py
+          gradle --no-daemon drippyAcceptanceJar
+      - name: Existing approved virtual display and capture dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends xvfb xauth x11-utils imagemagick libgl1-mesa-dri libglx-mesa0
+      - name: One actual Drippy-selected cold startup with exact beta.4 present
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          ALSOFT_DRIVERS: 'null'
+        run: timeout 600s xvfb-run -a -s '-screen 0 1920x1080x24' python3 tools/drippy_beta4_control.py
+      - name: Consolidate original captures and retained control proof
+        if: always()
+        run: python3 tools/drippy_beta4_control.py index
+      - name: One named exact beta.4 Drippy coexistence evidence artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: menu-works-drippy-beta4-evidence-${{ github.run_id }}-${{ github.sha }}
+          path: build/drippy-beta4-evidence/
           if-no-files-found: error

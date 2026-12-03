@@ -69,7 +69,7 @@ public final class DrippyAcceptance {
     private static volatile Object runtime, loadingService;
     private static Path output, config;
     private static String scenario, expectedProvider;
-    private static boolean productPresent, earlyMenuWorks, initialized, finished, coldOnly, expectUserEarlyFailure, expectUserEarlyMissing;
+    private static boolean productPresent, earlyMenuWorks, initialized, finished, coldOnly, drippyColdOnly, expectUserEarlyFailure, expectUserEarlyMissing;
     private static int stage;
     private static long ticks, stageTick, firstTickNanos;
     private static Screen renderedScreen;
@@ -143,6 +143,11 @@ public final class DrippyAcceptance {
         earlyMenuWorks = scenario.equals("menuworks-with-drippy");
         coldOnly = Boolean.getBoolean("themenuworks.drippy.coldOnly");
         require(!coldOnly || earlyMenuWorks, "Cold-only observation requires the existing provider-competition fixture");
+        drippyColdOnly = Boolean.getBoolean("themenuworks.drippy.drippyColdOnly");
+        require(!drippyColdOnly || !coldOnly && scenario.equals("drippy-menuworks")
+                && "0.3.0-beta.4".equals(required("themenuworks.expectedVersion"))
+                && "aacc6777791c30f960dccf9901faf9a1dd11a21777e6a650304e13aff6496840".equals(required("themenuworks.expectedSha256")),
+                "Original-provider cold observation requires the exact approved beta.4 alongside fixture");
         expectUserEarlyFailure = Boolean.getBoolean("themenuworks.drippy.expectUserEarlyFailure");
         require(!expectUserEarlyFailure || coldOnly && earlyMenuWorks
                 && "ci/user-early.gif".equals(System.getProperty("themenuworks.drippy.userEarlyAsset")),
@@ -161,6 +166,7 @@ public final class DrippyAcceptance {
         REPORT.put("execution", "Hosted production forgeclient; unchanged original dependency JARs; optional exact SHA-pinned Menu Works JAR; separate CI observer only");
         REPORT.put("captureBoundary", CAPTURE_BOUNDARY);
         REPORT.put("coldOnly", coldOnly);
+        REPORT.put("drippyColdOnly", drippyColdOnly);
         REPORT.put("expectedUserEarlyFailure", expectUserEarlyFailure);
         REPORT.put("expectedUserEarlyMissing", expectUserEarlyMissing);
         REPORT.put("runId", System.getenv("GITHUB_RUN_ID"));
@@ -409,6 +415,36 @@ public final class DrippyAcceptance {
                 captureScreen("native-title-after-cold.png");
                 check("cold-native-title", "Real cold loading completed into settled native title controls");
                 check("cold-resource-overlay", "Observed actual native reload progress, completion and cold frames before the first client tick");
+                if (drippyColdOnly) {
+                    require(SESSIONS.size() == 1, "Original-provider cold observation included another loading session");
+                    verifyPhaseIsolation();
+                    require(loadingLayoutBefore.equals("missing")
+                            && fileFingerprint(config.resolve("themenuworks/loading-layout.json")).equals("missing"),
+                            "Cold coexistence unexpectedly opted into custom resource loading");
+                    Map<String, Object> selected = providerSnapshot();
+                    require(Boolean.FALSE.equals(selected.get("running")) && Boolean.FALSE.equals(selected.get("renderThreadAlive"))
+                            && number(selected.get("currentFrameTimestampNanos")) > 0,
+                            "Actual original Drippy early renderer did not finish its handoff");
+                    Path probePath = output.resolve("provider-live.json");
+                    require(Files.size(probePath) <= 65536, "Oversized early observation");
+                    var probe = JsonParser.parseString(Files.readString(probePath)).getAsJsonObject();
+                    require(probe.get("status").getAsString().equals("HANDED_OFF")
+                            && probe.get("earlyObserved").getAsBoolean() && probe.get("handoffObserved").getAsBoolean()
+                            && probe.get("processId").getAsLong() == ProcessHandle.current().pid()
+                            && probe.get("providerIdentity").getAsString().equals(selected.get("providerIdentity"))
+                            && probe.get("providerOriginSha256").getAsString().equals(selected.get("providerOriginSha256"))
+                            && (!probe.has("probeError") || probe.get("probeError").getAsString().isEmpty()),
+                            "Original Drippy early-to-game observation differs from the selected provider");
+                    REPORT.put("providerAfterCold", selected); REPORT.put("earlyProbeAfterHandoff", probe);
+                    REPORT.put("resourceReloadRequested", false);
+                    check("original-drippy-provider-handoff", "The actual pinned Drippy provider rendered early and kept its identity through handoff to genuine Drippy CustomLoadingOverlay and native/Fancy title; exact beta.4 remained present without opt-in");
+                    finished = true;
+                    pressTranslated("menu.quit");
+                    check("native-quit", "Invoked the existing native Quit callback after the single original-provider cold observation; no new pointer, editor or reload exercise");
+                    REPORT.put("status", "PASS"); REPORT.put("finishedUtc", Instant.now().toString()); REPORT.put("clientTicks", ticks);
+                    writeReport(); System.out.println("[MenuWorksDrippyAcceptance] PASS original-provider cold-only " + scenario);
+                    return;
+                }
                 if (coldOnly) {
                     require(SESSIONS.size() == 1, "Focused cold observation unexpectedly included another resource-loading session");
                     verifyPhaseIsolation();

@@ -767,9 +767,15 @@ def launch(scenario: str, manifests: list[dict], libraries: list[str], assets: P
            product: Path, dependencies: list[Path], fixtures: list[Path], *,
            loading_layout: Path | None = None, cold_only: bool = False,
            bootstrap_layout: Path | None = None, bootstrap_asset: Path | None = None,
-           expect_bootstrap_failure: bool = False, expect_bootstrap_missing: bool = False) -> dict:
+           expect_bootstrap_failure: bool = False, expect_bootstrap_missing: bool = False,
+           drippy_cold_only: bool = False) -> dict:
     if cold_only and scenario != "menuworks-with-drippy":
         raise ValueError("Cold-only observation is restricted to the approved provider-competition case")
+    if drippy_cold_only and (scenario != "drippy-menuworks" or cold_only or loading_layout is not None
+            or bootstrap_layout is not None or bootstrap_asset is not None or expect_bootstrap_failure or expect_bootstrap_missing
+            or PRODUCT_VERSION != "0.3.0-beta.4"
+            or PRODUCT_SHA256 != "aacc6777791c30f960dccf9901faf9a1dd11a21777e6a650304e13aff6496840"):
+        raise ValueError("Original-provider cold observation requires the exact approved beta.4 alongside fixture without opt-in")
     if bootstrap_layout is not None or bootstrap_asset is not None:
         if not (cold_only and scenario == "menuworks-with-drippy" and bootstrap_layout is not None
                 and (bootstrap_asset is not None or expect_bootstrap_missing)):
@@ -821,6 +827,8 @@ def launch(scenario: str, manifests: list[dict], libraries: list[str], assets: P
                     "-Dthemenuworks.expectedVersion=" + PRODUCT_VERSION]
     if cold_only:
         command += ["-Dthemenuworks.drippy.coldOnly=true"]
+    if drippy_cold_only:
+        command += ["-Dthemenuworks.drippy.drippyColdOnly=true"]
     if bootstrap_layout is not None:
         command += ["-Dthemenuworks.drippy.userEarlyAsset=ci/user-early.gif"]
     if expect_bootstrap_failure:
@@ -846,7 +854,8 @@ def launch(scenario: str, manifests: list[dict], libraries: list[str], assets: P
                 "expectedUserEarlyFailure": expect_bootstrap_failure,
                 "expectedUserEarlyMissing": expect_bootstrap_missing,
                 "configuredEarlyFileAbsentBeforeLaunch": not os.path.lexists(configured_asset) if expect_bootstrap_missing else None,
-                "artificialClientPause": False, "coldOnly": cold_only, "attempts": 0, "phaseRacesRejected": 0,
+                "artificialClientPause": False, "coldOnly": cold_only, "drippyColdOnly": drippy_cold_only,
+                "attempts": 0, "phaseRacesRejected": 0,
                 "peakObservedResidentKiB": 0, "memoryScope": "Whole client JVM sampled RSS; not mod-only memory",
                 "startedUtc": utc()}
     raw_log = game / "production.log"
