@@ -83,6 +83,9 @@ def prepare(product, dependencies):
         worldListFixture="One original metadata-only row created by the observer before UI interaction; never entered or exported",
         maximumClientProcesses=1)
     dump(evidence / "fixture-scope.json", scope)
+    dump(evidence / "prepared-retention-snapshot.json", {**provenance(), "phase": "Before client process spawn",
+        "files": {str(p.relative_to(game)): digest(p) for p in
+            (game / "config/fml.toml", game / "config/fancymenu/options.txt", layout)}})
     return game, evidence
 
 
@@ -106,18 +109,20 @@ def check_title(state, expected_layout, semantic_hash=None):
         "positions": title["positions"], "fancyToolbar": state["fancyToolbar"]}
 
 
-def exercise(d):
+def exercise(d, *, retention_only=False):
     game = d.evidence.parent
     layout = game / "config/themenuworks/layout.json"
     expected = read(layout)
     protected = [game / "config/fml.toml", game / "config/fancymenu/options.txt", layout]
-    prepared = {str(p.relative_to(game)): digest(p) for p in protected}
+    prepared = read(d.evidence / "prepared-retention-snapshot.json")["files"]
+    require(set(prepared) == {str(p.relative_to(game)) for p in protected}, "Prepared retention snapshot has wrong files")
     initial = d.wait(title_ok, "saved synthetic title from disk", timeout=100)
     # Navigation retention starts after normal loader/mod initialization. Keep
     # both observations so startup writes cannot silently become UI failures.
     before = {str(p.relative_to(game)): digest(p) for p in protected}
     observations = {**provenance(), "preparedBeforeStartup": prepared,
-        "settledBeforeInput": before, "scope": "Hashes only; no private configuration contents"}
+        "settledBeforeInput": before, "navigationExercised": not retention_only,
+        "scope": "Hashes only; preparation precedes process spawn and input baseline follows settled title; no private configuration contents"}
     dump(d.evidence / "configuration-observations.json", observations)
     initial_proof = check_title(initial, expected)
     semantic_hash = initial["savedTitle"]["layoutSha256"]
@@ -126,33 +131,39 @@ def exercise(d):
     level = game / "saves/menu-works-ui-only/level.dat"
     require(digest(level) == fixture["sha256"], "Synthetic world-list metadata differs")
     d.check("exact-saved-synthetic-title", {"savedLayoutSha256": LAYOUT_HASH, **initial_proof})
-    d.capture("saved-title-before-singleplayer")
+    if retention_only:
+        require(initial["nativeMousePresses"] == 0 and not initial["nativeKeyPresses"], "Independent retention case received earlier input")
+        returned = initial
+        d.capture("saved-title-retention-before-quit")
+        d.check("independent-retention-scope", "No Singleplayer/Back, editor, resize, reload or gameplay input; previous native navigation proof reused")
+    else:
+        d.capture("saved-title-before-singleplayer")
 
-    d.click(initial, "Singleplayer")
-    selection = d.wait(lambda s: s["screen"] == WORLD_LIST and len(s.get("worldSummaries", [])) == 1,
-        "native world selection with the disposable summary")
-    row = selection["worldSummaries"][0]
-    require(row["summaryClass"] == "net.minecraft.world.level.storage.LevelSummary"
-        and row["levelId"] == "menu-works-ui-only" and row["levelName"] == "Menu Works disposable list fixture",
-        "Native list did not recognize the valid synthetic summary")
-    require(selection["nativeMousePresses"] > initial["nativeMousePresses"], "No native Singleplayer mouse receipt")
-    require(not selection["worldAttached"] and not selection["integratedServerPresent"], "World was entered")
-    d.check("native-singleplayer-world-list", {"screen": selection["screen"], "screenIdentity": selection["screenIdentity"],
-        "summary": row, "nativeMousePresses": selection["nativeMousePresses"]})
-    d.capture("native-singleplayer-world-list")
+        d.click(initial, "Singleplayer")
+        selection = d.wait(lambda s: s["screen"] == WORLD_LIST and len(s.get("worldSummaries", [])) == 1,
+            "native world selection with the disposable summary")
+        row = selection["worldSummaries"][0]
+        require(row["summaryClass"] == "net.minecraft.world.level.storage.LevelSummary"
+            and row["levelId"] == "menu-works-ui-only" and row["levelName"] == "Menu Works disposable list fixture",
+            "Native list did not recognize the valid synthetic summary")
+        require(selection["nativeMousePresses"] > initial["nativeMousePresses"], "No native Singleplayer mouse receipt")
+        require(not selection["worldAttached"] and not selection["integratedServerPresent"], "World was entered")
+        d.check("native-singleplayer-world-list", {"screen": selection["screen"], "screenIdentity": selection["screenIdentity"],
+            "summary": row, "nativeMousePresses": selection["nativeMousePresses"]})
+        d.capture("native-singleplayer-world-list")
 
-    back = [b for b in selection["buttons"] if b["active"] and b["label"] in ("Back", "Cancel")]
-    require(len(back) == 1, "Ambiguous/missing native world-list Back/Cancel control")
-    d.click(selection, back[0]["label"])
-    returned = d.wait(title_ok, "same saved title after native world-list Back")
-    returned_proof = check_title(returned, expected, semantic_hash)
-    require(returned_proof["positions"] == initial_proof["positions"], "Returning changed saved title placement")
-    require(returned["nativeMousePresses"] > selection["nativeMousePresses"], "No native Back mouse receipt")
-    require(digest(layout) == LAYOUT_HASH and read(layout) == expected, "Back rewrote the saved title")
-    d.check("native-back-same-saved-title", {"nativeReturnLabel": back[0]["label"], "before": initial_proof,
-        "after": returned_proof, "sameSavedDocumentAndPlacement": True,
-        "scope": "Same saved title content; screen object identity is recorded, not required to be reused"})
-    d.capture("saved-title-after-world-list-back")
+        back = [b for b in selection["buttons"] if b["active"] and b["label"] in ("Back", "Cancel")]
+        require(len(back) == 1, "Ambiguous/missing native world-list Back/Cancel control")
+        d.click(selection, back[0]["label"])
+        returned = d.wait(title_ok, "same saved title after native world-list Back")
+        returned_proof = check_title(returned, expected, semantic_hash)
+        require(returned_proof["positions"] == initial_proof["positions"], "Returning changed saved title placement")
+        require(returned["nativeMousePresses"] > selection["nativeMousePresses"], "No native Back mouse receipt")
+        require(digest(layout) == LAYOUT_HASH and read(layout) == expected, "Back rewrote the saved title")
+        d.check("native-back-same-saved-title", {"nativeReturnLabel": back[0]["label"], "before": initial_proof,
+            "after": returned_proof, "sameSavedDocumentAndPlacement": True,
+            "scope": "Same saved title content; screen object identity is recorded, not required to be reused"})
+        d.capture("saved-title-after-world-list-back")
 
     dump(d.evidence / "capture-request.json", {"id": "finish", "finish": True})
     deadline = time.monotonic() + 10
@@ -164,7 +175,7 @@ def exercise(d):
     after = {str(p.relative_to(game)): digest(p) for p in protected}
     observations.update(afterQuit=after,
         changedDuringStartup=[name for name in prepared if prepared[name] != before[name]],
-        changedDuringNavigation=[name for name in before if before[name] != after[name]])
+        changedAfterSettledBaseline=[name for name in before if before[name] != after[name]])
     dump(d.evidence / "configuration-observations.json", observations)
     retained = []
     for pin in native.upstream.DEPENDENCIES:
@@ -176,7 +187,7 @@ def exercise(d):
     for pin, row in zip(native.upstream.DEPENDENCIES, retained):
         require(row["bytes"] == pin["bytes"] and row["sha256"] == pin["sha256"], "Retained dependency changed: " + pin["file"])
     require(before == after and digest(layout) == LAYOUT_HASH,
-        "Saved title or retained phase settings changed during navigation: " + str(observations["changedDuringNavigation"]))
+        "Saved title or retained phase settings changed after settled title: " + str(observations["changedAfterSettledBaseline"]))
     require(digest(level) == fixture["sha256"], "List-only navigation rewrote synthetic metadata")
     require(not (game / "saves/menu-works-ui-only/region").exists()
         and not (game / "saves/menu-works-ui-only/playerdata").exists(), "List-only fixture generated gameplay data")
@@ -186,7 +197,7 @@ def exercise(d):
         "savedLayoutSha256": LAYOUT_HASH, "layoutSemanticSha256": semantic_hash,
         "protectedConfigurationBefore": before, "protectedConfigurationAfter": after,
         "retainedDependenciesAfterQuit": retained, "syntheticLevelMetadataUnchanged": True,
-        "worldEntered": False, "otherPhaseLayoutsCreated": False})
+        "worldEntered": False, "otherPhaseLayoutsCreated": False, "navigationExercised": not retention_only})
     d.check("retained-binaries-and-layout", "All five original legacy JARs, saved layout, bootstrap selection and FancyMenu options unchanged")
 
 
@@ -204,7 +215,7 @@ def index():
     evidence = native.BASE / SCENARIO / "evidence"
     allowed = {"outcome.json", "observer-result.json", "state.json", "native-actions.json", "fixture-scope.json",
         "retained-inputs.json", "production-log-extract.txt", "world-list-fixture.json", "persistence-and-retention.json",
-        "configuration-observations.json", "retained-binaries-after-quit.json"}
+        "configuration-observations.json", "retained-binaries-after-quit.json", "prepared-retention-snapshot.json"}
     for source in sorted(evidence.glob("*")):
         if not source.is_file() or source.is_symlink() or source.stat().st_size > 8 * 1024 * 1024: continue
         if source.name not in allowed and not source.name.endswith(".capture.json") and source.suffix != ".png": continue
