@@ -1,5 +1,22 @@
 # Screenshot evidence
 
+## Exact beta.4 saved title resize: five new original captures
+
+[Run 47051023308](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/47051023308)
+passed once at harness `a1ea8472c101773d5d0f4132f45480028195f874` with the unchanged
+beta.4 JAR, FancyMenu and both Drippy components retained. Actual pointer input
+saved an edited original demonstration, resized the real title from 1280×720 to
+1024×768 at GUI scale 3, opened Options, reopened the saved editor and used Quit.
+The corner animation retained 26/16 reference-unit margins and a square shape;
+the on-disk layout and all approved legacy binaries remained unchanged.
+
+The [single named artifact](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/47051023308/artifacts/15692103645)
+contains five new untouched captures, their actual native input/frame metadata,
+the exact candidate and the complete previous batch with original attribution.
+All 651 indexed payload sizes/hashes and ZIP CRCs were verified after download.
+See [the exact candidate, capture map and limits](SAVED_TITLE_RESIZE.md). This is
+saved-title resize evidence, not a private-layout or loading replacement claim.
+
 ## Native editor resize: 9 new, 208 reused, one retained failure diagnostic
 
 [Run 46934142009](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/46934142009)
