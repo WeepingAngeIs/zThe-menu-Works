@@ -111,8 +111,14 @@ def exercise(d):
     layout = game / "config/themenuworks/layout.json"
     expected = read(layout)
     protected = [game / "config/fml.toml", game / "config/fancymenu/options.txt", layout]
-    before = {str(p.relative_to(game)): digest(p) for p in protected}
+    prepared = {str(p.relative_to(game)): digest(p) for p in protected}
     initial = d.wait(title_ok, "saved synthetic title from disk", timeout=100)
+    # Navigation retention starts after normal loader/mod initialization. Keep
+    # both observations so startup writes cannot silently become UI failures.
+    before = {str(p.relative_to(game)): digest(p) for p in protected}
+    observations = {**provenance(), "preparedBeforeStartup": prepared,
+        "settledBeforeInput": before, "scope": "Hashes only; no private configuration contents"}
+    dump(d.evidence / "configuration-observations.json", observations)
     initial_proof = check_title(initial, expected)
     semantic_hash = initial["savedTitle"]["layoutSha256"]
     require(digest(layout) == LAYOUT_HASH, "Saved layout changed during startup")
@@ -156,16 +162,24 @@ def exercise(d):
     require(d.process.wait(timeout=25) == 0, "Native title Quit did not exit normally")
     d.check("native-quit", "Actual saved-title Quit click exited the production client with code zero")
     after = {str(p.relative_to(game)): digest(p) for p in protected}
-    require(before == after and digest(layout) == LAYOUT_HASH, "Saved title or retained phase settings changed")
-    require(digest(level) == fixture["sha256"], "List-only navigation rewrote synthetic metadata")
-    require(not (game / "saves/menu-works-ui-only/region").exists()
-        and not (game / "saves/menu-works-ui-only/playerdata").exists(), "List-only fixture generated gameplay data")
+    observations.update(afterQuit=after,
+        changedDuringStartup=[name for name in prepared if prepared[name] != before[name]],
+        changedDuringNavigation=[name for name in before if before[name] != after[name]])
+    dump(d.evidence / "configuration-observations.json", observations)
     retained = []
     for pin in native.upstream.DEPENDENCIES:
         jar = game / "mods" / pin["file"]
         row = {"file": pin["file"], "bytes": jar.stat().st_size, "sha256": digest(jar)}
-        require(row["bytes"] == pin["bytes"] and row["sha256"] == pin["sha256"], "Retained dependency changed: " + pin["file"])
         retained.append(row)
+    # Preserve the post-exit binary observations before evaluating config guards.
+    dump(d.evidence / "retained-binaries-after-quit.json", {**provenance(), "dependencies": retained})
+    for pin, row in zip(native.upstream.DEPENDENCIES, retained):
+        require(row["bytes"] == pin["bytes"] and row["sha256"] == pin["sha256"], "Retained dependency changed: " + pin["file"])
+    require(before == after and digest(layout) == LAYOUT_HASH,
+        "Saved title or retained phase settings changed during navigation: " + str(observations["changedDuringNavigation"]))
+    require(digest(level) == fixture["sha256"], "List-only navigation rewrote synthetic metadata")
+    require(not (game / "saves/menu-works-ui-only/region").exists()
+        and not (game / "saves/menu-works-ui-only/playerdata").exists(), "List-only fixture generated gameplay data")
     require(not (game / "config/themenuworks/bootstrap-layout.json").exists()
         and not (game / "config/themenuworks/loading-layout.json").exists(), "Navigation created another phase layout")
     dump(d.evidence / "persistence-and-retention.json", {**provenance(), "status": "PASS",
@@ -189,7 +203,8 @@ def index():
     except Exception as error: issues.append("Exact prior batch: " + str(error))
     evidence = native.BASE / SCENARIO / "evidence"
     allowed = {"outcome.json", "observer-result.json", "state.json", "native-actions.json", "fixture-scope.json",
-        "retained-inputs.json", "production-log-extract.txt", "world-list-fixture.json", "persistence-and-retention.json"}
+        "retained-inputs.json", "production-log-extract.txt", "world-list-fixture.json", "persistence-and-retention.json",
+        "configuration-observations.json", "retained-binaries-after-quit.json"}
     for source in sorted(evidence.glob("*")):
         if not source.is_file() or source.is_symlink() or source.stat().st_size > 8 * 1024 * 1024: continue
         if source.name not in allowed and not source.name.endswith(".capture.json") and source.suffix != ".png": continue

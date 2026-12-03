@@ -1,5 +1,23 @@
 # Screenshot evidence
 
+## Exact beta.4 saved Singleplayer/Back: native path verified, overall run partial
+
+[Run 47081268807](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/47081268807),
+harness `51b275ce02660ca05bdfd822fab3afb68e75de0a`, captured actual clicks from the
+unchanged saved synthetic title into the native world list and Back to the same
+saved content/placement. Native Quit exited 0; FancyMenu and both Drippy components
+were retained and their exact input hashes checked at observer construction.
+
+The run subsequently failed a configuration-retention guard whose baseline was
+taken before startup settled. Individual configuration differences and post-exit
+dependency checks are unavailable, so the overall run remains failed/partial.
+The harness timing/diagnostics were corrected without repeating the passing UI path.
+
+The [original named artifact](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/47081268807/artifacts/15705767890)
+holds three new untouched native captures, input logs, exact candidate and previous
+batch. All 692 indexed files/ZIP CRCs were verified and all three images inspected.
+See [the exact result, hashes, capture map and unresolved guard](TITLE_SINGLEPLAYER.md).
+
 ## Exact beta.4 with the original Drippy provider selected: five new captures
 
 [Run 47056054212](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/47056054212)
