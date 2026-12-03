@@ -6,12 +6,15 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.blaze3d.platform.NativeImage;
 import cpw.mods.niofs.union.UnionFileSystem;
+import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.events.ContainerEventHandler;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtIo;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
@@ -35,7 +38,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Read-only final-frame and native-input telemetry. All interaction is external XTest input. */
+/** Read-only UI telemetry. XTest supplies all interaction; one mode seeds isolated list metadata before UI use. */
 @Mod(value = "themenuworks_native_input_acceptance", dist = Dist.CLIENT)
 public final class NativeInputAcceptance {
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
@@ -43,6 +46,8 @@ public final class NativeInputAcceptance {
     private static String productHash = "d8a03c63608800d4566047f697ad6c52c387acca0f63b8de3ca35c59556e3404";
     private static final boolean TOOLBAR_FIX = Boolean.getBoolean("themenuworks.nativeinput.toolbarfix");
     private static final boolean SAVED_TITLE_RESIZE = Boolean.getBoolean("themenuworks.nativeinput.savedtitleresize");
+    private static final boolean SAVED_TITLE_ACTION = Boolean.getBoolean("themenuworks.nativeinput.savedtitleaction");
+    private static final boolean EXACT_BETA4 = SAVED_TITLE_RESIZE || SAVED_TITLE_ACTION;
     private static final String WORKS_TITLE = "dev.anya.themenuworks.client.WorksTitleScreen";
     private static final Map<String, Object> REPORT = new LinkedHashMap<>();
     private static final List<Map<String, Object>> CAPTURES = new ArrayList<>(), EVENTS = new ArrayList<>();
@@ -62,13 +67,13 @@ public final class NativeInputAcceptance {
         Map<String, String> versions = new LinkedHashMap<>();
         for (String id : List.of("minecraft", "neoforge", "themenuworks", "fancymenu", "drippyloadingscreen", "konkrete", "melody"))
             versions.put(id, ModList.get().getModContainerById(id).orElseThrow().getModInfo().getVersion().toString());
-        require(!(TOOLBAR_FIX && SAVED_TITLE_RESIZE), "Choose exactly one native-input scenario");
-        String expectedVersion = SAVED_TITLE_RESIZE ? "0.3.0-beta.4" : TOOLBAR_FIX ? "0.3.0-beta.3" : "0.3.0-beta.2";
+        require((TOOLBAR_FIX ? 1 : 0) + (SAVED_TITLE_RESIZE ? 1 : 0) + (SAVED_TITLE_ACTION ? 1 : 0) <= 1, "Choose exactly one native-input scenario");
+        String expectedVersion = EXACT_BETA4 ? "0.3.0-beta.4" : TOOLBAR_FIX ? "0.3.0-beta.3" : "0.3.0-beta.2";
         require(versions.equals(Map.of("minecraft", "1.21.1", "neoforge", "21.1.249", "themenuworks", expectedVersion,
                 "fancymenu", "3.9.12", "drippyloadingscreen", "3.1.5", "konkrete", "1.9.9", "melody", "1.0.10")), "Runtime version mismatch: " + versions);
         Path product = Path.of(System.getProperty("themenuworks.nativeinput.product"));
         long productBytes = 193690;
-        if (SAVED_TITLE_RESIZE) {
+        if (EXACT_BETA4) {
             productHash = "aacc6777791c30f960dccf9901faf9a1dd11a21777e6a650304e13aff6496840";
             productBytes = 210635;
         }
@@ -80,7 +85,7 @@ public final class NativeInputAcceptance {
             productHash = packaged.get("sha256").getAsString(); productBytes = packaged.get("bytes").getAsLong();
         }
         require(Files.size(product) == productBytes && hash(Files.readAllBytes(product)).equals(productHash), "Candidate changed");
-        if (SAVED_TITLE_RESIZE) {
+        if (EXACT_BETA4) {
             Path actual = physicalArchive(Class.forName("dev.anya.themenuworks.MenuWorks"));
             require(Files.size(actual) == productBytes && hash(Files.readAllBytes(actual)).equals(productHash), "Loaded candidate differs from pinned archive");
             REPORT.put("loadedProductFile", actual.getFileName().toString());
@@ -94,9 +99,12 @@ public final class NativeInputAcceptance {
         }
         REPORT.put("runId", System.getenv("GITHUB_RUN_ID")); REPORT.put("harnessCommit", System.getenv("GITHUB_SHA"));
         REPORT.put("productSha256", productHash); REPORT.put("versions", versions); REPORT.put("java", Runtime.version().toString());
-        REPORT.put("productCommit", SAVED_TITLE_RESIZE ? "7e880e9871ec654ef289e010e518e55e58012e33" : TOOLBAR_FIX ? "03401e489396894a8f93d75aaed1fffffb80705e" : "f6f48a930d44d2d2b7336e6f466fe3e7b03f3236");
+        REPORT.put("productCommit", EXACT_BETA4 ? "7e880e9871ec654ef289e010e518e55e58012e33" : TOOLBAR_FIX ? "03401e489396894a8f93d75aaed1fffffb80705e" : "f6f48a930d44d2d2b7336e6f466fe3e7b03f3236");
         REPORT.put("production", FMLLoader.isProduction()); REPORT.put("launchTarget", FMLLoader.launcherHandlerName()); REPORT.put("startedUtc", Instant.now().toString());
-        REPORT.put("scope", "Post-title native XTest resize/input only; no new early-provider test, no simulated screen input or renderer");
+        REPORT.put("scope", SAVED_TITLE_ACTION
+                ? "Saved synthetic title Singleplayer/Back via XTest; isolated metadata-only world list fixture, never entered; no new early/resize test"
+                : "Post-title native XTest resize/input only; no new early-provider test, no simulated screen input or renderer");
+        if (SAVED_TITLE_ACTION) prepareWorldListFixture();
         REPORT.put("captures", CAPTURES); REPORT.put("nativeEvents", EVENTS);
         active = true;
         write("observer-result.json", Map.of("status", "OBSERVING", "runtime", REPORT));
@@ -169,7 +177,7 @@ public final class NativeInputAcceptance {
         state.put("framebufferWidth", mc.getWindow().getWidth()); state.put("framebufferHeight", mc.getWindow().getHeight());
         state.put("guiWidth", screen.width); state.put("guiHeight", screen.height); state.put("requestedGuiScale", mc.options.guiScale().get());
         state.put("guiScale", mc.getWindow().getGuiScale());
-        if (TOOLBAR_FIX || SAVED_TITLE_RESIZE) {
+        if (TOOLBAR_FIX || EXACT_BETA4) {
             Class<?> bar = Class.forName("de.keksuccino.fancymenu.util.rendering.ui.menubar.v2.MenuBar");
             Class<?> overlay = Class.forName("de.keksuccino.fancymenu.customization.overlay.CustomizationOverlay");
             Object current = overlay.getMethod("getCurrentMenuBarInstance").invoke(null);
@@ -195,7 +203,7 @@ public final class NativeInputAcceptance {
             editor.put("draft", JSON.toJsonTree(draft)); editor.put("draftSha256", hash(JSON.toJson(draft).getBytes(StandardCharsets.UTF_8)));
             for (String name : List.of("selected", "dirty", "preview", "busy", "canvasScale", "canvasX", "canvasY", "toolbarBottom")) editor.put(name, field(screen.getClass(), name).get(screen));
             editor.put("tool", field(screen.getClass(), "tool").get(screen).toString());
-            if (TOOLBAR_FIX || SAVED_TITLE_RESIZE) editor.put("safeTop", field(screen.getClass(), "safeTop").get(screen));
+            if (TOOLBAR_FIX || EXACT_BETA4) editor.put("safeTop", field(screen.getClass(), "safeTop").get(screen));
             editor.put("positions", JSON.toJsonTree(field(screen.getClass(), "positions").get(screen)));
             Object textures = field(screen.getClass(), "textures").get(screen);
             editor.put("assetsReady", field(screen.getClass(), "pending").get(screen) == null && textures != null && (boolean) call(textures, "ready"));
@@ -207,7 +215,7 @@ public final class NativeInputAcceptance {
             }
             state.put("editor", editor);
         }
-        if (SAVED_TITLE_RESIZE && screen.getClass().getName().equals(WORKS_TITLE)) {
+        if (EXACT_BETA4 && screen.getClass().getName().equals(WORKS_TITLE)) {
             Map<String, Object> title = new LinkedHashMap<>();
             Object layout = field(screen.getClass(), "layout").get(screen);
             title.put("layout", JSON.toJsonTree(layout));
@@ -222,7 +230,60 @@ public final class NativeInputAcceptance {
             }
             state.put("savedTitle", title);
         }
+        if (SAVED_TITLE_ACTION) {
+            state.put("worldAttached", mc.level != null);
+            state.put("integratedServerPresent", mc.getSingleplayerServer() != null);
+            require(mc.level == null && mc.getSingleplayerServer() == null, "List-only case must never enter a world");
+            if (screen.getClass().getName().equals("net.minecraft.client.gui.screens.worldselection.SelectWorldScreen")) {
+                List<Map<String, Object>> summaries = new ArrayList<>();
+                for (var child : screen.children()) {
+                    if (!child.getClass().getName().equals("net.minecraft.client.gui.screens.worldselection.WorldSelectionList")) continue;
+                    require(child instanceof ContainerEventHandler, "World list has no native entries");
+                    for (var entry : ((ContainerEventHandler) child).children()) {
+                        for (Field f : entry.getClass().getDeclaredFields()) {
+                            if (!f.getType().getName().equals("net.minecraft.world.level.storage.LevelSummary")) continue;
+                            f.setAccessible(true); Object summary = f.get(entry);
+                            require(summaries.size() < 8, "Unexpected world-list size");
+                            summaries.add(Map.of("entryClass", entry.getClass().getName(), "summaryClass", summary.getClass().getName(),
+                                    "levelId", summary.getClass().getMethod("getLevelId").invoke(summary),
+                                    "levelName", summary.getClass().getMethod("getLevelName").invoke(summary)));
+                        }
+                    }
+                }
+                state.put("worldSummaries", summaries);
+            }
+        }
         return state;
+    }
+
+    private static void prepareWorldListFixture() throws Exception {
+        // A fresh profile otherwise redirects empty world selection to creation.
+        // Seed only original display metadata; no chunks, player, or gameplay data.
+        Path saves = output.getParent().resolve("saves");
+        require(!Files.isSymbolicLink(saves), "Refusing a linked saves directory");
+        if (Files.exists(saves)) {
+            require(Files.isDirectory(saves), "Invalid saves path");
+            try (var entries = Files.list(saves)) { require(entries.findAny().isEmpty(), "Refusing existing world data"); }
+        }
+        Path level = saves.resolve("menu-works-ui-only/level.dat");
+        Files.createDirectories(level.getParent());
+        int dataVersion = SharedConstants.getCurrentVersion().getDataVersion().getVersion();
+        CompoundTag data = new CompoundTag();
+        data.putInt("DataVersion", dataVersion); data.putInt("version", 19133);
+        data.putString("LevelName", "Menu Works disposable list fixture"); data.putLong("LastPlayed", 0L);
+        data.putInt("GameType", 0); data.putBoolean("hardcore", false); data.putBoolean("allowCommands", false);
+        data.putByte("Difficulty", (byte) 2); data.putBoolean("initialized", true);
+        CompoundTag version = new CompoundTag();
+        version.putInt("Id", dataVersion); version.putString("Name", "1.21.1");
+        version.putString("Series", "main"); version.putBoolean("Snapshot", false);
+        data.put("Version", version);
+        CompoundTag root = new CompoundTag(); root.put("Data", data);
+        NbtIo.writeCompressed(root, level);
+        require(Files.size(level) < 4096, "Unexpected world-list fixture size");
+        Map<String, Object> fixture = Map.of("levelId", "menu-works-ui-only", "levelName", "Menu Works disposable list fixture",
+                "dataVersion", dataVersion, "bytes", Files.size(level), "sha256", hash(Files.readAllBytes(level)),
+                "scope", "Original metadata-only disposable row, no world generated or entered; never exported");
+        REPORT.put("worldListFixture", fixture); write("world-list-fixture.json", fixture);
     }
 
     private static void collectButtons(GuiEventListener node, List<Map<String, Object>> buttons, Screen screen, int w, int h, int depth) {

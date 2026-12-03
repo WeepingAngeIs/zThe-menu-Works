@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   verify:
-    if: github.event.repository.private == false && !contains(github.event.head_commit.message, '[drippy-control]') && !contains(github.event.head_commit.message, '[audio-control]') && !contains(github.event.head_commit.message, '[handoff-control]') && !contains(github.event.head_commit.message, '[native-input]') && !contains(github.event.head_commit.message, '[toolbar-fix]') && !contains(github.event.head_commit.message, '[loading-beta3]') && !contains(github.event.head_commit.message, '[bootstrap-asset]') && !contains(github.event.head_commit.message, '[user-early]') && !contains(github.event.head_commit.message, '[user-early-negative]') && !contains(github.event.head_commit.message, '[user-early-missing]') && !contains(github.event.head_commit.message, '[saved-title-resize]') && !contains(github.event.head_commit.message, '[drippy-beta4]')
+    if: github.event.repository.private == false && !contains(github.event.head_commit.message, '[drippy-control]') && !contains(github.event.head_commit.message, '[audio-control]') && !contains(github.event.head_commit.message, '[handoff-control]') && !contains(github.event.head_commit.message, '[native-input]') && !contains(github.event.head_commit.message, '[toolbar-fix]') && !contains(github.event.head_commit.message, '[loading-beta3]') && !contains(github.event.head_commit.message, '[bootstrap-asset]') && !contains(github.event.head_commit.message, '[user-early]') && !contains(github.event.head_commit.message, '[user-early-negative]') && !contains(github.event.head_commit.message, '[user-early-missing]') && !contains(github.event.head_commit.message, '[saved-title-resize]') && !contains(github.event.head_commit.message, '[drippy-beta4]') && !contains(github.event.head_commit.message, '[saved-title-action]')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -676,4 +676,48 @@ jobs:
         with:
           name: menu-works-drippy-beta4-evidence-${{ github.run_id }}-${{ github.sha }}
           path: build/drippy-beta4-evidence/
+          if-no-files-found: error
+  saved_title_action:
+    if: github.event.repository.private == false && contains(github.event.head_commit.message, '[saved-title-action]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+          cache-read-only: true
+      - name: Reuse exact beta.4, saved synthetic layout and complete original batch
+        uses: actions/download-artifact@v4
+        with:
+          name: menu-works-drippy-beta4-evidence-47056054212-fa53c346c9084f940968b301bc697feb5279d3f3
+          run-id: 47056054212
+          github-token: ${{ github.token }}
+          path: build/reused-beta4-drippy
+      - name: Compile only the disposable native input observer
+        run: |
+          python3 -m py_compile tools/saved_title_action_control.py tools/native_input_control.py tools/toolbar_control.py
+          gradle --no-daemon nativeInputAcceptanceJar -PnativeInputProductVersion=0.3.0-beta.4
+      - name: Existing approved virtual display and native pointer dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends xvfb xauth xdotool libgl1-mesa-dri libglx-mesa0
+      - name: One saved-title Singleplayer and Back round trip with retained legacy components
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          ALSOFT_DRIVERS: 'null'
+        run: timeout 600s xvfb-run -a -s '-screen 0 1920x1080x24' /usr/bin/python3 tools/saved_title_action_control.py
+      - name: Consolidate original captures and unchanged prior evidence
+        if: always()
+        run: python3 tools/saved_title_action_control.py index
+      - name: One named exact saved-title action evidence artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: menu-works-title-action-evidence-${{ github.run_id }}-${{ github.sha }}
+          path: build/saved-title-action-evidence/
           if-no-files-found: error
