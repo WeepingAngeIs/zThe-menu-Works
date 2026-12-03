@@ -1,5 +1,23 @@
 # Screenshot evidence
 
+## Exact beta.4 with the original Drippy provider selected: five new captures
+
+[Run 47056054212](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/47056054212)
+passed its single focused cold launch at harness
+`fa53c346c9084f940968b301bc697feb5279d3f3`, using the unchanged beta.4 package.
+Actual `drippy_early_window` class/origin observations bracket the original early
+capture and establish handoff to the genuine Drippy resource overlay and native
+title. FancyMenu and both Drippy components remained byte-identical; native Quit
+completed through its existing callback. No new pointer or reload case is claimed.
+
+The [single named artifact](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/47056054212/artifacts/15694483610)
+contains five new untouched PNGs, exact candidate and diagnostics, plus the
+complete reused batch with original attribution. All 672 indexed payloads and
+ZIP CRCs were verified, and all five new images were visually inspected.
+The original Drippy baseline and beta.2 control were reused without rerunning.
+See [the exact hashes, provider evidence, capture map and scope](DRIPPY_BETA4.md).
+This closes approved-fixture coexistence, not private-layout or replacement parity.
+
 ## Exact beta.4 saved title resize: five new original captures
 
 [Run 47051023308](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/47051023308)
