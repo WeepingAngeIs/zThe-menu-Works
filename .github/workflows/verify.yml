@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   verify:
-    if: github.event.repository.private == false && !contains(github.event.head_commit.message, '[drippy-control]') && !contains(github.event.head_commit.message, '[audio-control]') && !contains(github.event.head_commit.message, '[handoff-control]') && !contains(github.event.head_commit.message, '[native-input]') && !contains(github.event.head_commit.message, '[toolbar-fix]') && !contains(github.event.head_commit.message, '[loading-beta3]') && !contains(github.event.head_commit.message, '[bootstrap-asset]') && !contains(github.event.head_commit.message, '[user-early]') && !contains(github.event.head_commit.message, '[user-early-negative]') && !contains(github.event.head_commit.message, '[user-early-missing]')
+    if: github.event.repository.private == false && !contains(github.event.head_commit.message, '[drippy-control]') && !contains(github.event.head_commit.message, '[audio-control]') && !contains(github.event.head_commit.message, '[handoff-control]') && !contains(github.event.head_commit.message, '[native-input]') && !contains(github.event.head_commit.message, '[toolbar-fix]') && !contains(github.event.head_commit.message, '[loading-beta3]') && !contains(github.event.head_commit.message, '[bootstrap-asset]') && !contains(github.event.head_commit.message, '[user-early]') && !contains(github.event.head_commit.message, '[user-early-negative]') && !contains(github.event.head_commit.message, '[user-early-missing]') && !contains(github.event.head_commit.message, '[saved-title-resize]')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -588,4 +588,48 @@ jobs:
         with:
           name: menu-works-user-early-missing-evidence-${{ github.run_id }}-${{ github.sha }}
           path: build/user-early-missing-evidence/
+          if-no-files-found: error
+  saved_title_resize:
+    if: github.event.repository.private == false && contains(github.event.head_commit.message, '[saved-title-resize]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+          cache-read-only: false
+      - name: Reuse exact beta.4 and complete rendered batch without repeating it
+        uses: actions/download-artifact@v4
+        with:
+          name: menu-works-user-early-missing-evidence-46994092636-d14773420580c63781beec8f1bd066e10dfc437c
+          run-id: 46994092636
+          github-token: ${{ github.token }}
+          path: build/reused-beta4-missing
+      - name: Compile only disposable read-only native input observer
+        run: |
+          python3 -m py_compile tools/saved_title_resize_control.py tools/native_input_control.py tools/toolbar_control.py
+          gradle --no-daemon nativeInputAcceptanceJar -PnativeInputProductVersion=0.3.0-beta.4
+      - name: Existing virtual display and native pointer dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends xvfb xauth xdotool libgl1-mesa-dri libglx-mesa0
+      - name: Save through native UI and resize exact beta.4 with retained legacy components
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          ALSOFT_DRIVERS: 'null'
+        run: timeout 900s xvfb-run -a -s '-screen 0 1920x1080x24' /usr/bin/python3 tools/saved_title_resize_control.py
+      - name: Consolidate original captures and unchanged prior evidence
+        if: always()
+        run: python3 tools/saved_title_resize_control.py index
+      - name: One named saved title evidence artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: menu-works-saved-title-evidence-${{ github.run_id }}-${{ github.sha }}
+          path: build/saved-title-resize-evidence/
           if-no-files-found: error

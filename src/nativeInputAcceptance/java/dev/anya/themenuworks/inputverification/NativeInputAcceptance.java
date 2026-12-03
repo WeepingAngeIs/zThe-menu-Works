@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.blaze3d.platform.NativeImage;
+import cpw.mods.niofs.union.UnionFileSystem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.components.AbstractButton;
@@ -41,6 +42,8 @@ public final class NativeInputAcceptance {
     private static final String EDITOR = "dev.anya.themenuworks.client.EditorScreen";
     private static String productHash = "d8a03c63608800d4566047f697ad6c52c387acca0f63b8de3ca35c59556e3404";
     private static final boolean TOOLBAR_FIX = Boolean.getBoolean("themenuworks.nativeinput.toolbarfix");
+    private static final boolean SAVED_TITLE_RESIZE = Boolean.getBoolean("themenuworks.nativeinput.savedtitleresize");
+    private static final String WORKS_TITLE = "dev.anya.themenuworks.client.WorksTitleScreen";
     private static final Map<String, Object> REPORT = new LinkedHashMap<>();
     private static final List<Map<String, Object>> CAPTURES = new ArrayList<>(), EVENTS = new ArrayList<>();
     private static final Map<String, Integer> KEY_PRESSES = new LinkedHashMap<>();
@@ -59,11 +62,16 @@ public final class NativeInputAcceptance {
         Map<String, String> versions = new LinkedHashMap<>();
         for (String id : List.of("minecraft", "neoforge", "themenuworks", "fancymenu", "drippyloadingscreen", "konkrete", "melody"))
             versions.put(id, ModList.get().getModContainerById(id).orElseThrow().getModInfo().getVersion().toString());
-        String expectedVersion = TOOLBAR_FIX ? "0.3.0-beta.3" : "0.3.0-beta.2";
+        require(!(TOOLBAR_FIX && SAVED_TITLE_RESIZE), "Choose exactly one native-input scenario");
+        String expectedVersion = SAVED_TITLE_RESIZE ? "0.3.0-beta.4" : TOOLBAR_FIX ? "0.3.0-beta.3" : "0.3.0-beta.2";
         require(versions.equals(Map.of("minecraft", "1.21.1", "neoforge", "21.1.249", "themenuworks", expectedVersion,
                 "fancymenu", "3.9.12", "drippyloadingscreen", "3.1.5", "konkrete", "1.9.9", "melody", "1.0.10")), "Runtime version mismatch: " + versions);
         Path product = Path.of(System.getProperty("themenuworks.nativeinput.product"));
         long productBytes = 193690;
+        if (SAVED_TITLE_RESIZE) {
+            productHash = "aacc6777791c30f960dccf9901faf9a1dd11a21777e6a650304e13aff6496840";
+            productBytes = 210635;
+        }
         if (TOOLBAR_FIX) {
             JsonObject packaged = JsonParser.parseString(Files.readString(output.resolve("package-report.json"))).getAsJsonObject();
             require(packaged.get("status").getAsString().equals("PASS") && packaged.get("version").getAsString().equals(expectedVersion), "Wrong packaged candidate");
@@ -72,6 +80,12 @@ public final class NativeInputAcceptance {
             productHash = packaged.get("sha256").getAsString(); productBytes = packaged.get("bytes").getAsLong();
         }
         require(Files.size(product) == productBytes && hash(Files.readAllBytes(product)).equals(productHash), "Candidate changed");
+        if (SAVED_TITLE_RESIZE) {
+            Path actual = physicalArchive(Class.forName("dev.anya.themenuworks.MenuWorks"));
+            require(Files.size(actual) == productBytes && hash(Files.readAllBytes(actual)).equals(productHash), "Loaded candidate differs from pinned archive");
+            REPORT.put("loadedProductFile", actual.getFileName().toString());
+            REPORT.put("loadedProductSha256", productHash); REPORT.put("loadedProductBytes", productBytes);
+        }
         JsonObject inputs = JsonParser.parseString(Files.readString(output.resolve("retained-inputs.json"))).getAsJsonObject();
         for (var entry : inputs.getAsJsonArray("dependencies")) {
             var pin = entry.getAsJsonObject();
@@ -80,7 +94,7 @@ public final class NativeInputAcceptance {
         }
         REPORT.put("runId", System.getenv("GITHUB_RUN_ID")); REPORT.put("harnessCommit", System.getenv("GITHUB_SHA"));
         REPORT.put("productSha256", productHash); REPORT.put("versions", versions); REPORT.put("java", Runtime.version().toString());
-        REPORT.put("productCommit", TOOLBAR_FIX ? "03401e489396894a8f93d75aaed1fffffb80705e" : "f6f48a930d44d2d2b7336e6f466fe3e7b03f3236");
+        REPORT.put("productCommit", SAVED_TITLE_RESIZE ? "7e880e9871ec654ef289e010e518e55e58012e33" : TOOLBAR_FIX ? "03401e489396894a8f93d75aaed1fffffb80705e" : "f6f48a930d44d2d2b7336e6f466fe3e7b03f3236");
         REPORT.put("production", FMLLoader.isProduction()); REPORT.put("launchTarget", FMLLoader.launcherHandlerName()); REPORT.put("startedUtc", Instant.now().toString());
         REPORT.put("scope", "Post-title native XTest resize/input only; no new early-provider test, no simulated screen input or renderer");
         REPORT.put("captures", CAPTURES); REPORT.put("nativeEvents", EVENTS);
@@ -155,7 +169,7 @@ public final class NativeInputAcceptance {
         state.put("framebufferWidth", mc.getWindow().getWidth()); state.put("framebufferHeight", mc.getWindow().getHeight());
         state.put("guiWidth", screen.width); state.put("guiHeight", screen.height); state.put("requestedGuiScale", mc.options.guiScale().get());
         state.put("guiScale", mc.getWindow().getGuiScale());
-        if (TOOLBAR_FIX) {
+        if (TOOLBAR_FIX || SAVED_TITLE_RESIZE) {
             Class<?> bar = Class.forName("de.keksuccino.fancymenu.util.rendering.ui.menubar.v2.MenuBar");
             Class<?> overlay = Class.forName("de.keksuccino.fancymenu.customization.overlay.CustomizationOverlay");
             Object current = overlay.getMethod("getCurrentMenuBarInstance").invoke(null);
@@ -181,7 +195,7 @@ public final class NativeInputAcceptance {
             editor.put("draft", JSON.toJsonTree(draft)); editor.put("draftSha256", hash(JSON.toJson(draft).getBytes(StandardCharsets.UTF_8)));
             for (String name : List.of("selected", "dirty", "preview", "busy", "canvasScale", "canvasX", "canvasY", "toolbarBottom")) editor.put(name, field(screen.getClass(), name).get(screen));
             editor.put("tool", field(screen.getClass(), "tool").get(screen).toString());
-            if (TOOLBAR_FIX) editor.put("safeTop", field(screen.getClass(), "safeTop").get(screen));
+            if (TOOLBAR_FIX || SAVED_TITLE_RESIZE) editor.put("safeTop", field(screen.getClass(), "safeTop").get(screen));
             editor.put("positions", JSON.toJsonTree(field(screen.getClass(), "positions").get(screen)));
             Object textures = field(screen.getClass(), "textures").get(screen);
             editor.put("assetsReady", field(screen.getClass(), "pending").get(screen) == null && textures != null && (boolean) call(textures, "ready"));
@@ -192,6 +206,21 @@ public final class NativeInputAcceptance {
                 editor.put("maxTextureStepNanos", call(textures, "maxStepNanos"));
             }
             state.put("editor", editor);
+        }
+        if (SAVED_TITLE_RESIZE && screen.getClass().getName().equals(WORKS_TITLE)) {
+            Map<String, Object> title = new LinkedHashMap<>();
+            Object layout = field(screen.getClass(), "layout").get(screen);
+            title.put("layout", JSON.toJsonTree(layout));
+            title.put("layoutSha256", hash(JSON.toJson(layout).getBytes(StandardCharsets.UTF_8)));
+            title.put("positions", JSON.toJsonTree(field(screen.getClass(), "positions").get(screen)));
+            Object runtime = field(screen.getClass(), "runtime").get(screen);
+            Object textures = field(runtime.getClass(), "textures").get(runtime);
+            title.put("assetsReady", (boolean) call(runtime, "ready"));
+            if (textures != null) {
+                Method frame = textures.getClass().getDeclaredMethod("uploadedFrame", String.class); frame.setAccessible(true);
+                title.put("uploadedOrbitFrame", frame.invoke(textures, "builtin:orbit.gif"));
+            }
+            state.put("savedTitle", title);
         }
         return state;
     }
@@ -213,6 +242,18 @@ public final class NativeInputAcceptance {
     }
     private static Field field(Class<?> type, String name) throws Exception {
         Field f = type.getDeclaredField(name); f.setAccessible(true); return f;
+    }
+    private static Path physicalArchive(Class<?> type) throws Exception {
+        Module module = type.getModule();
+        require(module.isNamed() && module.getLayer() != null, "Class is not from a production module");
+        Path path = Path.of(module.getLayer().configuration().findModule(module.getName()).orElseThrow().reference().location().orElseThrow());
+        for (int depth = 0; depth < 8; depth++) {
+            if (!(path.getFileSystem() instanceof UnionFileSystem union)) {
+                path = path.toRealPath(); require(Files.isRegularFile(path), "Runtime class came from a directory"); return path;
+            }
+            path = union.getPrimaryPath();
+        }
+        throw new IllegalStateException("Archive origin nesting exceeds bound");
     }
     private static String hash(byte[] bytes) throws Exception { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)); }
     private static void require(boolean okay, String message) { if (!okay) throw new IllegalStateException(message); }
