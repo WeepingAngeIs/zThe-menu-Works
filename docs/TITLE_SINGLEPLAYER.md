@@ -1,12 +1,15 @@
 # Exact beta.4 saved title: Singleplayer and Back
 
-**Native navigation verified; the overall hosted run remains failed/partial.**
+**Navigation and the independent corrected post-exit guard are now verified on exact beta.4.**
+See [the independent retention result](TITLE_RETENTION.md), run 47084274401, which
+reuses this navigation proof without replaying it. The original run below retains
+its failed historical status.
 [Run 47081268807](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/47081268807),
 attempt 1, harness `51b275ce02660ca05bdfd822fab3afb68e75de0a`, passed the saved-title,
 native Singleplayer world-list, native Back and native Quit checks. It then failed
 a post-exit configuration-retention assertion. The original failure is preserved;
-this is not labelled a wholly green job. No repeat was launched after the
-requested native interaction was demonstrated.
+this is not labelled a wholly green job. No repeat of Singleplayer/Back was launched; the post-exit guard was subsequently
+verified independently in run 47084274401.
 
 ## Exact candidate and retained inputs
 
@@ -63,7 +66,7 @@ The retained FancyMenu toolbar overlaps part of the native world-list heading in
 the list capture; Back remains accessible. No legacy/native screen was altered
 to hide that condition, and this case does not claim full visual parity.
 
-## Exact remaining guard limitation
+## Original guard limitation and independent closure
 
 After Quit, the driver raised `Saved title or retained phase settings changed`.
 The compared set was `config/fml.toml`, `config/fancymenu/options.txt` and the saved
@@ -78,12 +81,13 @@ normalization is a plausible explanation, not a proven diagnosis. It would be
 incorrect to claim all configuration or post-exit dependency-retention checks
 passed, or to attribute a product defect from this assertion alone.
 
-The harness now takes the navigation baseline after the settled title and records
-prepared, settled and post-exit hashes plus per-file differences. It also records
-post-exit dependency hashes before evaluating configuration guards. This narrow
-harness correction is committed with CI skipped and is **not yet executed**;
-it does not retroactively change this run's result. The already-proven native
-interaction was not repeated merely to obtain a green aggregate status.
+The correction first landed with CI skipped. It has now been verified through
+the shared guard in independent retention mode in run 47084274401. That run
+recorded startup changes in fml.toml and FancyMenu options, then unchanged settled
+configuration and all five dependency hashes through native Quit. See
+[TITLE_RETENTION.md](TITLE_RETENTION.md) for the exact candidate, observations and
+original evidence. The prior navigation was reused; this original run's failure
+status was not changed.
 
 ## Original artifact and scope
 

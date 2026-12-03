@@ -1,5 +1,21 @@
 # Screenshot evidence
 
+## Exact beta.4 retention closed independently: one new frame, navigation proof reused
+
+[Run 47084274401](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/47084274401)
+passed once at harness `f87653a6824d60fa428c3ba3a11457c875f60e3f` with exact unchanged
+beta.4 and all approved legacy JARs retained. The corrected shared guard separated
+startup writes in fml.toml/FancyMenu options from the unchanged settled-title to
+native-Quit interval. The earlier Singleplayer/Back interaction was not replayed.
+
+The [named artifact](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/47084274401/artifacts/15706729013)
+contains one new original title frame, current configuration/binary hashes, exact
+candidate and the complete earlier batch. The three native navigation captures
+retain run 47081268807 attribution, including that run's overall failure status.
+The new archive digest and capture hash were read from hosted output/metadata;
+no downloaded-archive CRC or additional pixel review is claimed this turn.
+See [the exact guard result, hashes and evidence scope](TITLE_RETENTION.md).
+
 ## Exact beta.4 saved Singleplayer/Back: native path verified, overall run partial
 
 [Run 47081268807](https://github.com/WeepingAngeIs/zThe-menu-Works/actions/runs/47081268807),
